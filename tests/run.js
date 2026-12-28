@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { command } from "./helpers.js";
+import { command, animatedGif } from "./helpers.js";
+import sharp from "sharp";
 import {
   agreementMetadata,
   agreementText,
@@ -1786,6 +1787,225 @@ try {
       ).mediaGallery.length,
       galleryBeforeUploads + 6,
     );
+    let animatedPreview;
+    await check(
+      "admin uploads animated GIFs, adds validated YouTube links and preserves their gallery order",
+      async () => {
+        await page.goto(base + "/admin/products/fixture-0/edit");
+        await page.getByLabel("Title", { exact: true }).waitFor();
+        await page.getByRole("tab", { name: /Media/ }).click();
+        const input = page.getByLabel("Upload public previews", {
+          exact: true,
+        });
+        assert.ok((await input.getAttribute("accept")).includes("image/gif"));
+        await input.setInputFiles({
+          name: "animated-preview.gif",
+          mimeType: "image/gif",
+          buffer: await animatedGif(),
+        });
+        await page.getByText("Uploaded 1 preview.", { exact: false }).waitFor();
+        const tiles = page.locator(".media-manager > .panel");
+        const count = await tiles.count();
+        animatedPreview = await tiles.last().locator("img").getAttribute("src");
+        const cover = await page
+          .locator(".media-tile")
+          .filter({ has: page.locator(".cover-badge") })
+          .locator("img")
+          .getAttribute("src");
+        const url = page.getByLabel("YouTube video URL", { exact: true });
+        const add = page.getByRole("button", {
+          name: "Add YouTube preview",
+          exact: true,
+        });
+        await url.fill("https://youtube.com.evil.test/watch?v=nauthDemo01");
+        await add.click();
+        await page
+          .getByText("Paste a valid YouTube video URL", { exact: false })
+          .waitFor();
+        assert.equal(await tiles.count(), count);
+        await url.fill("https://youtu.be/nauthDemo01?si=discard");
+        await add.click();
+        assert.equal(await tiles.count(), count + 1);
+        assert.equal(await url.inputValue(), "");
+        assert.equal(
+          await tiles
+            .last()
+            .getByRole("button", { name: "Use thumbnail", exact: true })
+            .count(),
+          0,
+        );
+        await url.fill("https://www.youtube.com/shorts/nauthDemo01");
+        await url.press("Enter");
+        await page
+          .getByText("This YouTube video is already in the gallery.", {
+            exact: true,
+          })
+          .waitFor();
+        assert.equal(await tiles.count(), count + 1);
+        await url.fill("");
+        const source = tiles.last().locator(".media-tile-top");
+        await source.scrollIntoViewIfNeeded();
+        const start = await source.boundingBox();
+        await page.mouse.move(start.x + 10, start.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(start.x + 25, start.y + 8, { steps: 5 });
+        await tiles.first().scrollIntoViewIfNeeded();
+        const target = await tiles.first().boundingBox();
+        await page.mouse.move(target.x + target.width / 2, target.y + 15, {
+          steps: 15,
+        });
+        await page.mouse.move(target.x + target.width / 2, target.y + 18);
+        await page.mouse.up();
+        assert.ok((await tiles.first().innerText()).includes("YouTube video"));
+        assert.equal(
+          await page
+            .locator(".media-tile")
+            .filter({ has: page.locator(".cover-badge") })
+            .locator("img")
+            .getAttribute("src"),
+          cover,
+        );
+        await page.evaluate(() => {
+          document.activeElement?.blur();
+          window.scrollTo(0, 0);
+        });
+        await page.screenshot({
+          path: output + "/admin-youtube-media-desktop.png",
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page
+          .getByRole("button", { name: "Save asset", exact: true })
+          .click();
+        await page.waitForURL("**/admin/products");
+        const saved = (
+          await json("/admin/catalog", { token: admin.token })
+        ).products.find((item) => item.id === "fixture-0");
+        assert.equal(saved.thumbnail, cover);
+        assert.deepEqual(saved.mediaGallery[0], {
+          type: "youtube",
+          url: "https://www.youtube.com/watch?v=nauthDemo01",
+        });
+        assert.equal(saved.mediaGallery.at(-1).url, animatedPreview);
+        assert.equal(
+          (
+            await request("/api/admin/products/fixture-0", {
+              method: "PUT",
+              token: admin.token,
+              data: {
+                ...saved,
+                mediaGallery: [{ type: "youtube", url: "javascript:alert(1)" }],
+              },
+            })
+          ).status,
+          400,
+        );
+      },
+    );
+    await check(
+      "GIF previews retain multiple frames and timing through Firebase Storage and responsive delivery",
+      async () => {
+        for (const suffix of ["", "-640", "-1280"]) {
+          const response = await request(
+            animatedPreview.replace(".webp", suffix + ".webp"),
+          );
+          assert.ok(response.ok);
+          assert.match(response.headers.get("content-type"), /image\/webp/);
+          const meta = await sharp(Buffer.from(await response.arrayBuffer()), {
+            animated: true,
+          }).metadata();
+          assert.equal(meta.pages, 2);
+          assert.deepEqual(meta.delay, [1000, 1500]);
+          assert.equal(meta.loop, 3);
+        }
+      },
+    );
+    await check(
+      "YouTube previews load only on request, use the allowed iframe origin and unload when navigating away",
+      async () => {
+        const requests = [];
+        await page.route(
+          "https://www.youtube-nocookie.com/embed/**",
+          async (route) => {
+            requests.push(route.request());
+            await route.fulfill({
+              contentType: "text/html",
+              body: '<!doctype html><html lang="en"><title>Local YouTube fixture</title><body>Local player fixture</body></html>',
+            });
+          },
+        );
+        const response = await page.goto(base + "/products/fixture-0");
+        assert.ok(
+          response
+            .headers()
+            ["content-security-policy"].includes(
+              "https://www.youtube-nocookie.com",
+            ),
+        );
+        const gallery = page.getByRole("region", { name: "Product previews" });
+        const load = gallery.getByRole("button", {
+          name: "Load YouTube preview",
+          exact: true,
+        });
+        await load.waitFor();
+        assert.equal(await gallery.locator("iframe").count(), 0);
+        assert.equal(requests.length, 0);
+        assert.equal(
+          await gallery
+            .getByRole("link", { name: "Watch on YouTube", exact: true })
+            .getAttribute("href"),
+          "https://www.youtube.com/watch?v=nauthDemo01",
+        );
+        await page.screenshot({
+          path: output + "/product-youtube-desktop.png",
+          fullPage: true,
+          animations: "disabled",
+        });
+        await load.click();
+        const iframe = gallery.locator("iframe");
+        await page
+          .frameLocator(".youtube-preview iframe")
+          .getByText("Local player fixture", { exact: true })
+          .waitFor();
+        assert.equal(
+          await iframe.getAttribute("src"),
+          "https://www.youtube-nocookie.com/embed/nauthDemo01",
+        );
+        assert.equal(
+          await iframe.getAttribute("referrerpolicy"),
+          "strict-origin-when-cross-origin",
+        );
+        assert.ok(await iframe.getAttribute("title"));
+        assert.equal(requests.length, 1);
+        assert.equal((await requests[0].allHeaders()).referer, base + "/");
+        await gallery
+          .getByRole("button", { name: "Next preview", exact: true })
+          .click();
+        assert.equal(await iframe.count(), 0);
+        await gallery
+          .getByRole("button", { name: "Preview 1 youtube", exact: true })
+          .click();
+        await load.waitFor();
+        assert.equal(await iframe.count(), 0);
+        assert.equal(requests.length, 1);
+        await page.setViewportSize({ width: 375, height: 900 });
+        await page.evaluate(() => {
+          document.activeElement?.blur();
+          window.scrollTo(0, 0);
+        });
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+        );
+        await page.screenshot({
+          path: output + "/product-youtube-mobile.png",
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page.unroute("https://www.youtube-nocookie.com/embed/**");
+      },
+    );
     await check(
       "browser routes, guest bag, account history and admin editing",
       async () => assert.deepEqual(errors, []),
@@ -1834,6 +2054,26 @@ try {
                 animations: "disabled",
                 fullPage: true,
               });
+            if (path === "/admin/products/fixture-0/edit") {
+              await page.getByRole("tab", { name: /Media/ }).click();
+              assert.ok(
+                await page.evaluate(
+                  () => document.documentElement.scrollWidth <= innerWidth + 1,
+                ),
+                "Media editor fits " + width,
+              );
+              if (width === 375) {
+                await page.evaluate(() => {
+                  document.activeElement?.blur();
+                  window.scrollTo(0, 0);
+                });
+                await page.screenshot({
+                  path: output + "/admin-youtube-media-mobile.png",
+                  fullPage: true,
+                  animations: "disabled",
+                });
+              }
+            }
           }
         }
       },

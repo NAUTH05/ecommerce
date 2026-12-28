@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-28T21:22:29.119Z",
+  "date": "2026-12-28T22:19:37.295Z",
   "project": "demo-nauth",
   "checks": [
     "browser registration, duplicate-email feedback, password reset and missing-profile recovery",
@@ -27,12 +27,15 @@
     "admin gallery accepts multiple previews, preserves successes and retries only failed files",
     "admin gallery rejects excess selections and stops its queue on unavailable storage",
     "admin previews accept file drops and preserve cover selection while reordering",
+    "admin uploads animated GIFs, adds validated YouTube links and preserves their gallery order",
+    "GIF previews retain multiple frames and timing through Firebase Storage and responsive delivery",
+    "YouTube previews load only on request, use the allowed iframe origin and unload when navigating away",
     "browser routes, guest bag, account history and admin editing",
     "primary routes fit 375, 768, 1024 and 1440 pixel screens"
   ],
   "screenshots": "output/playwright",
   "lighthouse": {
-    "performance": 94,
+    "performance": 92,
     "accessibility": 100,
     "best-practices": 100,
     "seo": 100

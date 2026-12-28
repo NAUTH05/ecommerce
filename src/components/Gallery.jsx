@@ -8,8 +8,10 @@ import {
   ZoomOut,
   ChevronLeft,
   ChevronRight,
+  MonitorPlay,
 } from "lucide-react";
 import { Art } from "./UI";
+import { youtubeEmbedUrl, youtubeUrl } from "../../shared/media";
 const Model = lazy(() => import("./Model"));
 export default function Gallery({ product }) {
   const media = product.mediaGallery.length
@@ -18,6 +20,7 @@ export default function Gallery({ product }) {
   const [index, set] = useState(0),
     [zoom, setZoom] = useState(false),
     [model, loadModel] = useState(false),
+    [youtube, loadYouTube] = useState(""),
     [open, setOpen] = useState(false),
     dialog = useRef(),
     track = useRef(),
@@ -43,6 +46,7 @@ export default function Gallery({ product }) {
   function choose(i) {
     set(Math.max(0, Math.min(i, media.length - 1)));
     loadModel(false);
+    loadYouTube("");
     setZoom(false);
   }
   function move(direction, imagesOnly = false) {
@@ -119,6 +123,43 @@ export default function Gallery({ product }) {
         preload="metadata"
         poster={product.thumbnail}
       />
+    ) : selected.type === "youtube" ? (
+      <div className="youtube-preview">
+        {youtube === selected.url ? (
+          <iframe
+            key={selected.url}
+            src={youtubeEmbedUrl(selected.url)}
+            title={product.title + " YouTube preview"}
+            allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        ) : (
+          <div className="youtube-placeholder">
+            <MonitorPlay size={42} aria-hidden="true" />
+            <h3>YouTube video preview</h3>
+            <p>
+              Loading this preview connects to YouTube. Playback starts when you
+              press play.
+            </p>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => loadYouTube(selected.url)}
+            >
+              <Play size={18} /> Load YouTube preview
+            </button>
+          </div>
+        )}
+        <a
+          href={youtubeUrl(selected.url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-link youtube-fallback"
+        >
+          Watch on YouTube
+        </a>
+      </div>
     ) : model ? (
       <Suspense fallback={<p>Loading 3D preview…</p>}>
         <Model src={selected.url} />
@@ -142,7 +183,9 @@ export default function Gallery({ product }) {
     >
       <div
         className={
-          "gallery-main" + (selected.type === "image" ? " swipe-image" : "")
+          "gallery-main" +
+          (selected.type === "image" ? " swipe-image" : "") +
+          (selected.type === "youtube" ? " youtube-main" : "")
         }
         tabIndex={0}
         aria-label="Preview viewer. Use arrow keys or drag an image to navigate."
@@ -212,6 +255,8 @@ export default function Gallery({ product }) {
             >
               {m.type === "image" ? (
                 <Art src={m.url} alt="" sizes="100px" />
+              ) : m.type === "youtube" ? (
+                <MonitorPlay />
               ) : m.type === "video" ? (
                 <Play />
               ) : (

@@ -73,25 +73,43 @@ export async function upload(app, req) {
       throw previewStorageError(error, local);
     }
   }
-  if (["image/png", "image/webp", "image/jpeg", "image/avif"].includes(type)) {
-    const img = sharp(bytes, { limitInputPixels: 40000000 }).rotate();
+  if (
+    [
+      "image/png",
+      "image/webp",
+      "image/jpeg",
+      "image/avif",
+      "image/gif",
+    ].includes(type)
+  ) {
+    const img = sharp(bytes, {
+      animated: true,
+      limitInputPixels: 40000000,
+    }).rotate();
     const meta = await img.metadata().catch(() => null);
     ensure(
-      ["png", "webp", "jpeg", "heif"].includes(meta?.format),
-      "Use JPEG, WebP, PNG or AVIF.",
+      ["png", "webp", "jpeg", "heif", "gif"].includes(meta?.format),
+      "Use a valid JPEG, WebP, PNG, AVIF or GIF image. Resize large animations and retry.",
     );
-    await Promise.all(
-      [640, 1280, 2240].map(async (w) =>
-        put(
-          key + (w === 2240 ? "" : "-" + w) + ".webp",
-          await img
+    const variants = [];
+    try {
+      for (const width of [640, 1280, 2240])
+        variants.push({
+          name: key + (width === 2240 ? "" : "-" + width) + ".webp",
+          buffer: await img
             .clone()
-            .resize({ width: w, withoutEnlargement: true })
-            .webp({ quality: 88 })
+            .resize({ width, withoutEnlargement: true })
+            .webp({ quality: 88, loop: meta.loop, delay: meta.delay })
             .toBuffer(),
-          "image/webp",
-        ),
-      ),
+        });
+    } catch {
+      ensure(
+        false,
+        "This image could not be processed. Resize or re-export it and retry.",
+      );
+    }
+    await Promise.all(
+      variants.map(({ name, buffer }) => put(name, buffer, "image/webp")),
     );
     return { type: "image", url: "/media/" + key + ".webp" };
   }

@@ -48,6 +48,12 @@ import {
 } from "../shared/productEditor.js";
 import { api, errors } from "../server/api.js";
 import { authErrorMessage } from "../src/services/authErrors.js";
+import {
+  youtubeVideoId,
+  youtubeUrl,
+  youtubeEmbedUrl,
+} from "../shared/media.js";
+import { animatedGif } from "./helpers.js";
 const p = {
   kind: "digital",
   status: "published",
@@ -156,6 +162,46 @@ test("unset license prices cannot be offered or ordered and explicit zero remain
     isLicensePriced({ extraPrice: 0, pricingConfigured: false }),
     false,
   );
+});
+test("YouTube links normalize known video URLs and reject unsafe or unrelated input", () => {
+  const id = "nauthDemo01";
+  for (const input of [
+    `https://www.youtube.com/watch?v=${id}&feature=share`,
+    `https://m.youtube.com/watch?v=${id}`,
+    `youtube.com/watch?v=${id}`,
+    `https://youtu.be/${id}?si=tracking`,
+    `youtu.be/${id}`,
+    `https://www.youtube.com/shorts/${id}`,
+    `https://youtube.com/live/${id}`,
+    `https://www.youtube.com/embed/${id}`,
+    `https://www.youtube-nocookie.com/embed/${id}`,
+  ]) {
+    assert.equal(youtubeVideoId(input), id);
+    assert.equal(youtubeUrl(input), `https://www.youtube.com/watch?v=${id}`);
+    assert.equal(
+      youtubeEmbedUrl(input),
+      `https://www.youtube-nocookie.com/embed/${id}`,
+    );
+  }
+  for (const input of [
+    "",
+    null,
+    "nauthDemo01",
+    "javascript:alert(1)",
+    `<iframe src="https://www.youtube.com/embed/${id}"></iframe>`,
+    `https://youtube.com.evil.test/watch?v=${id}`,
+    `https://youtube.com@evil.test/watch?v=${id}`,
+    `https://user:password@youtube.com/watch?v=${id}`,
+    `https://youtube.com:8080/watch?v=${id}`,
+    `https://youtube.com/watch?v=${id}<script>`,
+    `https://youtu.be/${id}/extra`,
+    `https://vimeo.com/${id}`,
+    "https://www.youtube.com/playlist?list=example",
+    "https://www.youtube.com/watch?v=short",
+  ]) {
+    assert.equal(youtubeVideoId(input), null, String(input));
+    assert.equal(youtubeEmbedUrl(input), null);
+  }
 });
 test("currency editor converts displayed amounts into exact integer minor units", () => {
   for (const [currency, input, expected] of [
@@ -429,6 +475,58 @@ test("local previews are processed and served through the restricted media names
   assert.equal((await fetch(origin + "/media/private.blend")).status, 404);
   assert.equal((await fetch(origin + "/media/%2e%2e%2f.env")).status, 404);
 });
+test("GIF uploads retain animation timing and loops in all responsive WebP previews", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "nauth-gif-"));
+  const previous = {
+    mode: process.env.MEDIA_STORAGE,
+    directory: process.env.MEDIA_DIRECTORY,
+  };
+  process.env.MEDIA_STORAGE = "local";
+  process.env.MEDIA_DIRECTORY = directory;
+  t.after(async () => {
+    for (const [key, value] of [
+      ["MEDIA_STORAGE", previous.mode],
+      ["MEDIA_DIRECTORY", previous.directory],
+    ]) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  const preview = await upload(null, {
+    body: await animatedGif(),
+    get: () => "image/gif",
+  });
+  assert.equal(preview.type, "image");
+  const files = await readdir(directory);
+  assert.equal(files.length, 3);
+  for (const file of files) {
+    const meta = await sharp(await readFile(path.join(directory, file)), {
+      animated: true,
+    }).metadata();
+    assert.equal(meta.format, "webp");
+    assert.equal(meta.pages, 2);
+    assert.equal(meta.pageHeight, file.includes("-640") ? 480 : 600);
+    assert.deepEqual(meta.delay, [1000, 1500]);
+    assert.equal(meta.loop, 3);
+  }
+  await assert.rejects(
+    upload(null, {
+      body: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>',
+      ),
+      get: () => "image/gif",
+    }),
+    /valid JPEG/,
+  );
+  await assert.rejects(
+    upload(null, {
+      body: Buffer.from("GIF89a malformed image content"),
+      get: () => "image/gif",
+    }),
+    /valid JPEG/,
+  );
+});
 test("authentication failures explain registration rejections without raw provider details", () => {
   for (const [code, expected] of [
     ["auth/email-already-in-use", /already uses this email/],
@@ -548,6 +646,22 @@ test("prices must be integer minor units and publishing requires artwork", () =>
     editions: [{ ...p.editions[0], compatibility: [], files: [] }],
   };
   assert.equal(product.parse(draft).basePrice, 1500);
+  const youtube = {
+    type: "youtube",
+    url: "https://youtu.be/nauthDemo01?si=tracking",
+  };
+  assert.deepEqual(
+    product.parse({ ...draft, mediaGallery: [youtube] }).mediaGallery,
+    [{ type: "youtube", url: "https://www.youtube.com/watch?v=nauthDemo01" }],
+  );
+  assert.throws(() =>
+    product.parse({
+      ...draft,
+      mediaGallery: [
+        { ...youtube, url: "https://evil.test/embed/nauthDemo01" },
+      ],
+    }),
+  );
   assert.throws(() =>
     product.parse({
       ...draft,

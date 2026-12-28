@@ -19,9 +19,13 @@ Captured from the built application on December 29, 2026 in Asia/Saigon. Populat
 | Product editor pricing | [View](playwright/product-editor-pricing-desktop.png) | |
 | Product editor publication checklist | | [View](playwright/product-editor-review-mobile.png) |
 | Product editor media ordering | [View](playwright/product-editor-media-desktop.png) | |
+| YouTube links and GIF uploads in the Media editor | [View](playwright/admin-youtube-media-desktop.png) | [View](playwright/admin-youtube-media-mobile.png) |
+| YouTube preview before loading | [View](playwright/product-youtube-desktop.png) | [View](playwright/product-youtube-mobile.png) |
 | Multiple gallery uploads and retry | [View](playwright/admin-multi-upload.png) | |
 
 Desktop captures use a 1440-pixel viewport. Mobile captures use 375 pixels. Automated overflow checks also cover 768 and 1024 pixels. Full-page captures disable animations for a stable view.
+
+YouTube screenshots show a local fixture link and the store's click-to-load placeholder. Playback tests replace the remote iframe response with a local test document. No YouTube video, artwork or soundtrack was downloaded. GIFs in the media tests are locally generated animation fixtures.
 
 ## Public price verification
 

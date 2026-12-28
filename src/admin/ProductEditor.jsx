@@ -26,6 +26,7 @@ import {
   OrderedProducts,
   MediaManager,
   MoneyField,
+  YouTubeInput,
 } from "./EditorFields";
 const empty = {
   title: "",
@@ -259,9 +260,9 @@ export default function ProductEditor({ data }) {
             >
               <h2>Public preview gallery</h2>
               <p>
-                Upload artwork, videos or self-contained GLB/GLTF previews.
-                These files are publicly accessible. Keep deliverable asset
-                files outside this gallery.
+                Upload artwork, animated GIFs, videos or self-contained GLB/GLTF
+                previews. These files are publicly accessible. Keep deliverable
+                asset files outside this gallery.
               </p>
               <Upload
                 multiple
@@ -280,6 +281,25 @@ export default function ProductEditor({ data }) {
                 {form.mediaGallery.length} / {maxGalleryItems} previews. Select
                 multiple files at once. Each file can be up to 50 MB.
               </p>
+              <p className="muted">
+                JPEG, PNG, WebP, AVIF and GIF images, MP4/WebM videos and
+                GLB/GLTF models are supported. GIFs are optimized as animated
+                WebP previews.
+              </p>
+              <YouTubeInput
+                value={form.mediaGallery}
+                disabled={
+                  busy ||
+                  uploading ||
+                  form.mediaGallery.length >= maxGalleryItems
+                }
+                onAdd={(media) =>
+                  set((current) => ({
+                    ...current,
+                    mediaGallery: [...current.mediaGallery, media],
+                  }))
+                }
+              />
               <p className="muted">
                 Drag previews to rearrange them, or use the move buttons. The
                 cover is chosen separately from gallery order.

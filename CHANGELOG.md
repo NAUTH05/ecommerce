@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added validated YouTube watch, share and Shorts links to product galleries, with drag ordering, click-to-load players, a Watch on YouTube fallback and a narrowly scoped frame policy. Added direct GIF uploads and preserved animation timing and loops in all responsive WebP variants.
 - Split product setup into five accessible tabs with Next/Back controls, retained form state and a review checklist. Added direct currency inputs, explicit No surcharge actions and calculated edition/license customer prices. The API prevents publishing editions without a configured allowed license while retaining read access to older published listings.
 - Added product gallery arrows, keyboard and image-drag navigation, hidden thumbnail scrollbars, counters and expanded-image navigation. Admin previews support file drops, drag reordering and move buttons while preserving the cover selection.
 - Integrated the creator-supplied digital asset license v1.0 with the confirmed licensor and December 30, 2026 effective date. Policy pages render escaped headings, lists and safe links.

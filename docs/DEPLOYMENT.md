@@ -17,6 +17,8 @@ pm2 save
 
 PM2 runs server/index.js directly. It serves dist, the same-origin API and crawler metadata. Vite preview is no longer the production server. Run one process as configured. Transactional per-user order rate limits survive restarts. The additional per-IP HTTP limiter is process-local.
 
+Deploy the frontend build and Node server together for YouTube preview support. The server schema recognizes youtube gallery entries and its CSP allows https://www.youtube-nocookie.com in frame-src. If the reverse proxy sets an additional Content-Security-Policy header, its frame-src must also permit that exact origin. Keep the remaining policy restrictions. GIF previews use the existing WebP storage paths and need no additional Storage rule or API key. Verify an authorized video permits embedding on the deployed HTTPS domain.
+
 ## Firebase configuration
 
 Review the rule changes against your project before the cutover. All browser writes now pass through Node. Deploy rules and review the index manifest in a maintenance window coordinated with the new server release. The catalog and order-list queries use equality filters with automatic indexes, then sort in Node. They do not depend on the composite indexes retained in firestore.indexes.json for compatibility. Any future ordered queries that use those indexes must wait until the indexes finish building.

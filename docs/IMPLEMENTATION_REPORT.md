@@ -18,10 +18,10 @@ The public API was verified to contain the supplied policy text. The VPS fronten
 | --- | --- |
 | Landing page | Managed featured hero, draggable and keyboard-controlled scroll-snap showcase, categories, releases, collections, creator introduction, five-step ordering guide and configurable FAQ. |
 | Catalog | URL-based search, categories, platform, compatibility, format, currency, free/paid and price filters. Newest, name and currency-grouped price sorting. |
-| Product pages | Responsive media gallery with previous/next controls, keyboard navigation and image swipes, fullscreen image zoom, selected video, optional explicitly loaded 3D viewer, editions, allowed licenses, current prices, technical attributes, installation, changelog and related assets. |
+| Product pages | Responsive media gallery with previous/next controls, keyboard navigation and image swipes, fullscreen image zoom, animated images, uploaded videos, explicitly loaded YouTube and 3D previews, editions, allowed licenses, current prices, technical attributes, installation, changelog and related assets. |
 | Bag and accounts | Guest persistence, signed-in merging, edition/license identities, profile editing, registration, verification, reset and owned order history. |
 | Orders | Verified-email requests, authoritative prices and snapshots, retry protection, persistent submission limits, terms revisions, unique references and confirmation screens. No website payment collection. |
-| Studio administration | Database-derived dashboard, five-tab product editor with Back/Next navigation, publication checklist, direct currency inputs and price totals, draft preview, multi-file drop uploads, draggable gallery ordering, independent thumbnail selection, categories, ordered collections, customers, fulfillment and store settings. |
+| Studio administration | Database-derived dashboard, five-tab product editor with Back/Next navigation, publication checklist, direct currency inputs and price totals, draft preview, multi-file drop uploads including GIFs, validated YouTube links, draggable gallery ordering, independent thumbnail selection, categories, ordered collections, customers, fulfillment and store settings. |
 | Information | Managed contact, social links, support, creator copy, branding and policy pages. Unfinished content remains explicitly unfinished. |
 | Operations | Trusted Express production server, PM2 configuration, HTTPS reverse-proxy guidance, rules, indexes, reversible archival and release documentation. |
 
@@ -44,8 +44,8 @@ Shipping, COD, physical quantities, stock mutations, sample catalog fallbacks an
 
 | Check | Result |
 | --- | --- |
-| npm test | 29 tests passed |
-| npm run test:integration | 27 grouped integration checks passed |
+| npm test | 31 tests passed |
+| npm run test:integration | 30 grouped integration checks passed |
 | npm run build | Passed using the preserved client environment configuration |
 | npm run format:check | Passed |
 | npm audit --omit=dev | Zero reported vulnerabilities |
@@ -103,24 +103,36 @@ The current rerun passed 29 unit tests and 27 integration groups, including exac
 
 The live price correction is complete. The updated editor and gallery still require the coordinated frontend/backend deployment on the VPS. An attempted SSH connection to store.nauthdev.click on port 22 timed out. No VPS files, process or environment were changed.
 
+### YouTube previews and animated image uploads
+
+The Media editor now accepts validated YouTube video links alongside uploaded previews. Known watch, share, Shorts, live-video and embed links are normalized to a canonical watch URL. Script URLs, lookalike hosts, embedded HTML, credentials, custom ports and unrelated video services are rejected. Links can be dragged or moved through the existing gallery controls, count toward the 24-item limit and preserve the independent image cover.
+
+The public viewer creates a privacy-enhanced player only after Load YouTube preview is pressed. Navigating to another preview removes the iframe. The player has a descriptive title, fullscreen support and an explicit referrer policy. A Watch on YouTube fallback is available. The server adds only the exact embed origin to frame-src. No YouTube API key, iframe API script, remote thumbnail download or video proxy is introduced.
+
+The upload picker and drop zone accept GIF files. The image processor reads all animation frames and preserves their timing and loop count in each responsive WebP output. The existing 50 MB file and 40-million decoded-pixel limits remain. Invalid files produce a safe validation error, and all image variants are encoded before storage writes begin. GIF originals are not retained as downloadable deliverables. This change also preserves animated WebP inputs.
+
+Verification uses generated two-frame GIFs in both local and emulator Firebase storage. Browser checks cover upload, persisted gallery order, unchanged cover selection, unsafe and duplicate YouTube links, click-to-load behavior, iframe referrer headers, unloading and mobile layouts. The YouTube iframe response is mocked locally. Actual playback and the embedding permissions of a creator's video have not been verified. No live media, product, account or order records were changed for this feature.
+
+The complete feature requires a frontend build and Node restart on the VPS. A fresh SSH attempt also timed out on port 22. Deployment remains blocked by remote connectivity.
+
 ## Measured performance
 
 Lighthouse 13.9.1 ran against the production-shaped Node server and local Firebase emulators using Chrome 159, default mobile emulation, simulated mobile network conditions and four-times CPU slowdown. This is a local populated fixture catalog measurement. It does not establish a score for the public VPS or future artwork.
 
 | Category or metric | Result |
 | --- | --- |
-| Performance | 94 |
+| Performance | 92 |
 | Accessibility | 100 |
 | Best practices | 100 |
 | SEO | 100 |
 | First contentful paint | 0.8 seconds |
 | Largest contentful paint | 3.0 seconds |
-| Total blocking time | 110 milliseconds |
+| Total blocking time | 170 milliseconds |
 | Cumulative layout shift | 0.001 |
 
-The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The product-editor and gallery regression run scored 94. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
+The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The product-editor and gallery regression run scored 94. The YouTube and animated-image regression run scored 92. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
 
-The main production JavaScript chunk is approximately 218.36 kB, or 73.35 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
+The main production JavaScript chunk is approximately 219.30 kB, or 73.69 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
 
 The full measurement is available as [Lighthouse JSON](../output/lighthouse-mobile.json) and [Lighthouse HTML](../output/lighthouse-mobile.html). Repeat the audit through the real HTTPS reverse proxy after launch. Larger artwork, catalog growth, network latency and hosting configuration can change these results.
 

@@ -8,6 +8,7 @@ import {
   GripVertical,
   Box,
   Play,
+  MonitorPlay,
 } from "lucide-react";
 import { api } from "../services/firestore";
 import { uploadPreviewFiles } from "../services/mediaUpload";
@@ -17,6 +18,7 @@ import {
   parseAmount,
   movePreview,
 } from "../../shared/productEditor";
+import { youtubeUrl, youtubeVideoId } from "../../shared/media";
 import { digits, money } from "../../shared/store";
 
 export function Upload({
@@ -102,8 +104,8 @@ export function Upload({
           }
           accept={
             images
-              ? "image/png,image/jpeg,image/webp,image/avif"
-              : "image/png,image/jpeg,image/webp,image/avif,video/mp4,video/webm,.glb,.gltf"
+              ? "image/png,image/jpeg,image/webp,image/avif,image/gif"
+              : "image/png,image/jpeg,image/webp,image/avif,image/gif,video/mp4,video/webm,.glb,.gltf"
           }
           onChange={async (e) => {
             const files = Array.from(e.currentTarget.files);
@@ -164,6 +166,66 @@ export function TagField({ label, value, onChange }) {
         ]);
       }}
     />
+  );
+}
+export function YouTubeInput({ value, onAdd, disabled }) {
+  const [input, setInput] = useState(""),
+    [error, fail] = useState("");
+  function add() {
+    if (disabled) return;
+    const url = youtubeUrl(input);
+    if (!url) {
+      fail(
+        "Paste a valid YouTube video URL, such as a watch, share or Shorts link.",
+      );
+      return;
+    }
+    if (value.some((item) => item.type === "youtube" && item.url === url)) {
+      fail("This YouTube video is already in the gallery.");
+      return;
+    }
+    onAdd({ type: "youtube", url });
+    setInput("");
+    fail("");
+  }
+  return (
+    <div className="youtube-input">
+      <h3>
+        <MonitorPlay size={20} aria-hidden="true" /> YouTube video preview
+      </h3>
+      <p className="muted">
+        Paste a video URL. Viewers choose when to load the YouTube player. The
+        video must allow embedding.
+      </p>
+      <div className="row">
+        <Field
+          label="YouTube video URL"
+          value={input}
+          disabled={disabled}
+          maxLength={2048}
+          placeholder="https://www.youtube.com/watch?v=…"
+          onChange={(next) => {
+            setInput(next);
+            fail("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="button secondary"
+          disabled={disabled}
+          onClick={add}
+        >
+          <Plus size={17} /> Add YouTube preview
+        </button>
+      </div>
+      <Notice error>{error}</Notice>
+    </div>
   );
 }
 export function MoneyField({
@@ -292,8 +354,17 @@ export function MediaManager({ value, thumbnail, onChange, disabled }) {
             <Art src={m.url} alt={"Preview " + (i + 1)} sizes="200px" />
           ) : (
             <div className="media-placeholder">
-              {m.type === "video" ? <Play /> : <Box />}
-              <span>{m.type} preview</span>
+              {m.type === "youtube" ? (
+                <MonitorPlay />
+              ) : m.type === "video" ? (
+                <Play />
+              ) : (
+                <Box />
+              )}
+              <span>
+                {m.type === "youtube" ? "YouTube video" : m.type + " preview"}
+              </span>
+              {m.type === "youtube" && <small>{youtubeVideoId(m.url)}</small>}
             </div>
           )}
           <div className="media-actions">

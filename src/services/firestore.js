@@ -9,7 +9,7 @@ export async function api(path, method = "GET", data) {
   const file = data instanceof File;
   if (data)
     headers["Content-Type"] = file
-      ? { glb: "model/gltf-binary", gltf: "model/gltf+json" }[
+      ? { glb: "model/gltf-binary", gltf: "model/gltf+json", gif: "image/gif" }[
           data.name.split(".").pop().toLowerCase()
         ] || data.type
       : "application/json";

@@ -52,6 +52,7 @@ app.use(
             frameSrc: [
               "'self'",
               "https://" + process.env.VITE_FIREBASE_AUTH_DOMAIN,
+              "https://www.youtube-nocookie.com",
             ],
             connectSrc: [
               "'self'",

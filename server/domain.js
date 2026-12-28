@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { maxGalleryItems } from "../shared/media.js";
+import { maxGalleryItems, youtubeUrl } from "../shared/media.js";
 import {
   emptyAgreementMetadata,
   isLicensePriced,
@@ -40,6 +40,16 @@ const image = z.string().regex(/^\/media\/[a-f0-9-]{36}\.webp$/);
 const optionalImage = z.union([image, z.literal("")]);
 const medium = z.discriminatedUnion("type", [
   z.object({ type: z.literal("image"), url: image }),
+  z.object({
+    type: z.literal("youtube"),
+    url: z
+      .string()
+      .max(2048)
+      .refine((value) => Boolean(youtubeUrl(value)), {
+        message: "Enter a valid YouTube video URL.",
+      })
+      .transform(youtubeUrl),
+  }),
   z.object({
     type: z.literal("video"),
     url: z.string().regex(/^\/media\/[a-f0-9-]{36}\.(mp4|webm)$/),

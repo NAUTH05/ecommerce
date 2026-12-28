@@ -3,7 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 dotenv.config({ path: path.resolve(repoRoot, ".env"), quiet: true });
 
 const requiredClientEnv = [
@@ -32,7 +35,7 @@ if (missing.length > 0) {
   console.error("Missing required environment variables:");
   missing.forEach((name) => console.error(`- ${name}`));
   console.error(
-    "\nCopy .env.example to .env, fill in the values, then rebuild with npm run build."
+    "\nCopy .env.example to .env, fill in the values, then rebuild with npm run build.",
   );
   process.exit(1);
 }
@@ -45,7 +48,7 @@ if (checkAdmin) {
 
   if (!fs.existsSync(credentialsPath)) {
     console.error(
-      `FIREBASE_ADMIN_CREDENTIALS does not point to an existing file: ${credentialsPath}`
+      `FIREBASE_ADMIN_CREDENTIALS does not point to an existing file: ${credentialsPath}`,
     );
     process.exit(1);
   }

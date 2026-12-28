@@ -1,0 +1,1091 @@
+import assert from "node:assert/strict";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { command } from "./helpers.js";
+const env = {
+  VITE_FIREBASE_API_KEY: "demo-key",
+  VITE_FIREBASE_AUTH_DOMAIN: "demo-nauth.firebaseapp.com",
+  VITE_FIREBASE_PROJECT_ID: "demo-nauth",
+  VITE_FIREBASE_STORAGE_BUCKET: "demo-nauth.appspot.com",
+  VITE_FIREBASE_MESSAGING_SENDER_ID: "123",
+  VITE_FIREBASE_APP_ID: "1:123:web:demo",
+  FIRESTORE_EMULATOR_HOST: "127.0.0.1:8182",
+  FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9192",
+  FIREBASE_STORAGE_EMULATOR_HOST: "127.0.0.1:9292",
+  PORT: "7099",
+  SITE_URL: "http://127.0.0.1:7099",
+  NODE_ENV: "production",
+  MEDIA_STORAGE: "firebase",
+};
+assert.equal(
+  process.env.FIRESTORE_EMULATOR_HOST,
+  env.FIRESTORE_EMULATOR_HOST,
+  "Run through npm run test:integration.",
+);
+Object.assign(process.env, env);
+const { build } = await import("vite");
+await build({
+  mode: "test",
+  build: { outDir: "tests/.dist", emptyOutDir: true },
+});
+const {
+  adminApp: app,
+  adminDb: db,
+  adminAuth: auth,
+} = await import("../scripts/lib/firebaseAdmin.js");
+const { getStorage } = await import("firebase-admin/storage");
+const server = spawn(process.execPath, ["server/index.js"], {
+  env: { ...process.env, ...env },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+server.stdout.on("data", (data) => process.stdout.write(data));
+server.stderr.on("data", (data) => process.stderr.write(data));
+const base = env.SITE_URL,
+  results = [],
+  output = "output/playwright";
+await mkdir(output, { recursive: true });
+async function check(name, fn) {
+  await fn();
+  results.push(name);
+  console.log("PASS " + name);
+}
+async function request(
+  path,
+  { token, method = "GET", data, raw, headers = {} } = {},
+) {
+  return fetch(base + path, {
+    method,
+    headers: {
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(data ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    body: raw || (data ? JSON.stringify(data) : undefined),
+  });
+}
+async function json(path, options) {
+  const res = await request("/api" + path, options),
+    data = await res.json();
+  assert.ok(res.ok, JSON.stringify(data));
+  return data;
+}
+async function login(email) {
+  const res = await fetch(
+    "http://127.0.0.1:9192/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password: "Local-Fixture-48!",
+        returnSecureToken: true,
+      }),
+    },
+  );
+  const data = await res.json();
+  assert.ok(data.idToken);
+  return data.idToken;
+}
+try {
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await request("/healthz")).ok) break;
+    } catch {}
+    await delay(200);
+  }
+  const { chromium } = await import("playwright"),
+    browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({
+        viewport: { width: 1440, height: 1050 },
+      }),
+      errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(base);
+    await page.getByRole("heading", { name: /Beyond the ordinary/ }).waitFor();
+    await page.screenshot({
+      path: output + "/home-empty-desktop.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.screenshot({
+      path: output + "/home-empty-mobile.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await check(
+      "browser registration, duplicate-email feedback, password reset and missing-profile recovery",
+      async () => {
+        const email = "registration@example.test";
+        await page.goto(base + "/register");
+        await page
+          .getByLabel("Full name", { exact: true })
+          .fill("Registration check");
+        await page.getByLabel("Email address").fill(email);
+        await page
+          .getByLabel("Password", { exact: true })
+          .fill("Local-Fixture-48!");
+        await page
+          .getByLabel("Confirm password", { exact: true })
+          .fill("Local-Fixture-48!");
+        await page
+          .getByRole("button", { name: "Create account", exact: true })
+          .click();
+        await page.waitForURL("**/profile");
+        await page
+          .getByRole("heading", { name: "Your profile", exact: true })
+          .waitFor();
+        const registered = await auth.getUserByEmail(email);
+        assert.equal(
+          (await db.doc("users/" + registered.uid).get()).get("role"),
+          "customer",
+        );
+        assert.equal(registered.emailVerified, false);
+        await page
+          .getByRole("button", { name: "Account", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Sign out", exact: true })
+          .click();
+        await page.waitForURL(base + "/");
+        await page.goto(base + "/register");
+        await page
+          .getByLabel("Full name", { exact: true })
+          .fill("Registration check");
+        await page.getByLabel("Email address").fill(email);
+        await page
+          .getByLabel("Password", { exact: true })
+          .fill("Local-Fixture-48!");
+        await page
+          .getByLabel("Confirm password", { exact: true })
+          .fill("Local-Fixture-48!");
+        await page
+          .getByRole("button", { name: "Create account", exact: true })
+          .click();
+        await page
+          .getByText(
+            "An account already uses this email address. Sign in or use Forgot password to recover it.",
+            { exact: true },
+          )
+          .waitFor();
+        await page.goto(base + "/reset");
+        await page.getByLabel("Email address").fill(email);
+        await page
+          .getByRole("button", { name: "Send reset email", exact: true })
+          .click();
+        await page
+          .getByText(
+            "If this account exists, a password reset email has been sent.",
+            { exact: true },
+          )
+          .waitFor();
+        const messages = await fetch(
+          "http://127.0.0.1:9192/emulator/v1/projects/demo-nauth/oobCodes",
+        ).then((response) => response.json());
+        for (const type of ["VERIFY_EMAIL", "PASSWORD_RESET"])
+          assert.ok(
+            messages.oobCodes.some(
+              (message) =>
+                message.email === email && message.requestType === type,
+            ),
+          );
+        // Reproduce a removed Firestore profile with its Auth account intact.
+        await db.doc("users/" + registered.uid).delete();
+        assert.equal((await auth.getUserByEmail(email)).uid, registered.uid);
+        await page.goto(base + "/login");
+        await page.getByLabel("Email address").fill(email);
+        await page
+          .getByLabel("Password", { exact: true })
+          .fill("Local-Fixture-48!");
+        await page
+          .getByRole("button", { name: "Sign in", exact: true })
+          .click();
+        await page.waitForURL("**/products");
+        await page.goto(base + "/profile");
+        await page
+          .getByLabel("Full name", { exact: true })
+          .fill("Recovered profile");
+        await page
+          .getByRole("button", { name: "Save changes", exact: true })
+          .click();
+        await page.getByText("Profile saved.", { exact: true }).waitFor();
+        const recovered = await db.doc("users/" + registered.uid).get();
+        assert.equal(recovered.get("role"), "customer");
+        assert.equal(recovered.get("fullName"), "Recovered profile");
+        await page
+          .getByRole("button", { name: "Account", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Sign out", exact: true })
+          .click();
+        await page.waitForURL(base + "/");
+      },
+    );
+    await check(
+      "migration dry-run, repeated archival and guarded rollback",
+      async () => {
+        const legacy = db.doc("products/legacy-fixture");
+        await legacy.set({ name: "Historical physical record", stock: 7 });
+        const args = ["scripts/migrate.js", "--project", "demo-nauth"];
+        await command(args);
+        assert.equal((await legacy.get()).get("kind"), undefined);
+        await command([...args, "--apply"]);
+        assert.equal((await legacy.get()).get("status"), "archived");
+        await command([...args, "--apply"]);
+        assert.equal((await db.collection("_migrationBackups").get()).size, 1);
+        await command([...args, "--rollback", "--apply"]);
+        assert.deepEqual((await legacy.get()).data(), {
+          name: "Historical physical record",
+          stock: 7,
+        });
+        await command([...args, "--apply"]);
+        await legacy.update({ name: "Changed after archival" });
+        await command([...args, "--rollback", "--apply"]);
+        assert.equal(
+          (await legacy.get()).get("name"),
+          "Changed after archival",
+        );
+      },
+    );
+    const { defaults, commonCategories } = await import("../shared/store.js");
+    const { FieldValue } = await import("firebase-admin/firestore");
+    for (const [id, name, icon] of commonCategories)
+      await db.doc("categories/" + id).set({
+        kind: "digital",
+        name,
+        icon,
+        artwork: "",
+        position: commonCategories.findIndex((c) => c[0] === id),
+        revision: randomUUID(),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    const people = await Promise.all(
+      ["creator", "customer", "other", "unverified"].map(async (name) => {
+        const user = await auth.createUser({
+          email: name + "@example.test",
+          password: "Local-Fixture-48!",
+          emailVerified: name !== "unverified",
+          displayName: name,
+        });
+        await db.doc("users/" + user.uid).set({
+          uid: user.uid,
+          fullName: name,
+          email: user.email,
+          role: name === "creator" ? "admin" : "customer",
+          discord: "",
+        });
+        return { ...user, token: await login(user.email) };
+      }),
+    );
+    const [admin, customer, other, unverified] = people;
+    const managed = await json("/admin/catalog", { token: admin.token });
+    const config = {
+      ...defaults,
+      contactEmail: "creator@example.test",
+      revision: "",
+      about:
+        "An isolated local fixture catalog used to verify the NAUTH storefront.",
+      policies: {
+        terms: "Local test fixture. Requests are reviewed manually.",
+        license: "Local test license. Personal use only.",
+        privacy: "Local test privacy text.",
+        refund: "Local test policy text.",
+      },
+    };
+    await json("/admin/storeSettings/public", {
+      method: "PUT",
+      token: admin.token,
+      data: config,
+    });
+    const products = [];
+    const names = [
+      "Ribbon Study / 01",
+      "Orbit Surface / 02",
+      "Folded Form / 03",
+      "Resonance / 04",
+    ];
+    for (let i = 0; i < 4; i++) {
+      const bytes = await readFile("public/discipline-" + (i + 2) + ".webp");
+      const m = await json("/admin/media", {
+        method: "POST",
+        token: admin.token,
+        raw: bytes,
+        headers: { "Content-Type": "image/webp" },
+      });
+      const p = {
+        title: names[i],
+        slug: "fixture-" + i,
+        shortDescription:
+          "Local verification asset. This listing exists only in the emulator.",
+        description:
+          "This fixture exercises the digital order workflow. No deliverable asset is sold.",
+        categoryId: commonCategories[i][0],
+        tags: ["fixture", "digital"],
+        thumbnail: m.url,
+        mediaGallery: [m],
+        featured: true,
+        available: true,
+        status: "published",
+        currency: "USD",
+        editions: [
+          {
+            id: "original",
+            name: "Original Edition",
+            price: 1200 + i * 500,
+            available: true,
+            compatibility: ["PC"],
+            files: ["GLB"],
+            licenseIds: ["personal", "commercial"],
+          },
+          {
+            id: "lite",
+            name: "Lite Edition",
+            price: 900,
+            available: true,
+            compatibility: ["PC"],
+            files: ["GLB"],
+            licenseIds: ["personal"],
+          },
+        ],
+        licenses: [
+          {
+            id: "personal",
+            name: "Personal",
+            extraPrice: 0,
+            restrictions: "Fixture personal license.",
+          },
+          {
+            id: "commercial",
+            name: "Commercial",
+            extraPrice: 800,
+            restrictions: "Fixture commercial license.",
+          },
+        ],
+        version: "1.0",
+        platforms: ["VRChat"],
+        software: ["Unity"],
+        compatibility: ["PC"],
+        fileFormats: ["GLB"],
+        technicalSpecifications: [
+          { name: "Purpose", value: "Local test fixture" },
+        ],
+        installationGuide: "Fixture installation guide.",
+        changelog: "1.0 — Local fixture.",
+        relatedIds: [],
+      };
+      await json("/admin/products/fixture-" + i, {
+        method: "PUT",
+        token: admin.token,
+        data: p,
+      });
+      products.push(p);
+    }
+    let modelPreview;
+    await check(
+      "managed model uploads reject external resources and compressed previews",
+      async () => {
+        const positions = new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0]);
+        const gltf = {
+          asset: { version: "2.0" },
+          scene: 0,
+          scenes: [{ nodes: [0] }],
+          nodes: [{ mesh: 0 }],
+          meshes: [
+            { primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
+          ],
+          materials: [
+            {
+              doubleSided: true,
+              pbrMetallicRoughness: {
+                baseColorFactor: [0.5, 0.9, 1, 1],
+                metallicFactor: 0,
+                roughnessFactor: 0.5,
+              },
+            },
+          ],
+          buffers: [
+            {
+              byteLength: positions.byteLength,
+              uri:
+                "data:application/octet-stream;base64," +
+                Buffer.from(positions.buffer).toString("base64"),
+            },
+          ],
+          bufferViews: [
+            { buffer: 0, byteOffset: 0, byteLength: positions.byteLength },
+          ],
+          accessors: [
+            {
+              bufferView: 0,
+              componentType: 5126,
+              count: 3,
+              type: "VEC3",
+              min: [-1, -1, 0],
+              max: [1, 1, 0],
+            },
+          ],
+        };
+        const options = (data) => ({
+          method: "POST",
+          token: admin.token,
+          raw: Buffer.from(JSON.stringify(data)),
+          headers: { "Content-Type": "model/gltf+json" },
+        });
+        modelPreview = await json("/admin/media", options(gltf));
+        assert.equal(
+          (
+            await request(
+              "/api/admin/media",
+              options({
+                ...gltf,
+                buffers: [{ uri: "https://example.test/private.bin" }],
+              }),
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await request(
+              "/api/admin/media",
+              options({
+                ...gltf,
+                extensionsUsed: ["KHR_draco_mesh_compression"],
+              }),
+            )
+          ).status,
+          400,
+        );
+        const current = (
+          await json("/admin/catalog", { token: admin.token })
+        ).products.find((p) => p.id === "fixture-0");
+        await json("/admin/products/fixture-0", {
+          method: "PUT",
+          token: admin.token,
+          data: {
+            ...current,
+            mediaGallery: [...current.mediaGallery, modelPreview],
+          },
+        });
+      },
+    );
+    await json("/admin/collections/studies", {
+      method: "PUT",
+      token: admin.token,
+      data: {
+        name: "Studio studies",
+        description: "Isolated local fixtures.",
+        cover: products[2].thumbnail,
+        featured: true,
+        productIds: ["fixture-2", "fixture-0"],
+      },
+    });
+    const catalog = await json("/catalog"),
+      product = catalog.products.find((p) => p.id === "fixture-0");
+    await check("published catalog and variant prices", async () => {
+      assert.equal(catalog.products.length, 4);
+      assert.equal(product.basePrice, 900);
+      assert.equal(product.collectionIds[0], "studies");
+    });
+    await check("anonymous and customer writes denied", async () => {
+      assert.equal(
+        (await request("/api/orders", { method: "POST", data: {} })).status,
+        401,
+      );
+      assert.equal(
+        (
+          await request("/api/admin/products/x", {
+            method: "PUT",
+            token: customer.token,
+            data: products[0],
+          })
+        ).status,
+        403,
+      );
+    });
+    await check("drafts excluded from public catalog", async () => {
+      await json("/admin/products/draft", {
+        method: "PUT",
+        token: admin.token,
+        data: {
+          ...products[0],
+          slug: "private-draft",
+          title: "Private draft",
+          status: "draft",
+        },
+      });
+      assert.ok(
+        !(await json("/catalog")).products.some((p) => p.id === "draft"),
+      );
+    });
+    await check("HTTP metadata, cache and secret-file boundaries", async () => {
+      const res = await request("/products/fixture-0"),
+        html = await res.text();
+      assert.ok(
+        html.includes('property="og:title" content="Ribbon Study / 01'),
+      );
+      assert.ok(html.includes("application/ld+json"));
+      assert.ok(html.includes(base + "/products/fixture-0"));
+      assert.ok(!html.includes("private-draft"));
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      assert.ok((await request("/sitemap.xml")).ok);
+      assert.equal((await request("/missing")).status, 404);
+      assert.ok(
+        !(await (await request("/.env")).text()).includes(
+          "FIREBASE_ADMIN_CREDENTIALS=",
+        ),
+      );
+    });
+    const item = {
+        productId: "fixture-0",
+        editionId: "original",
+        licenseId: "personal",
+      },
+      item2 = { ...item, editionId: "lite" };
+    await json("/cart", {
+      method: "PATCH",
+      token: customer.token,
+      data: { add: [item, item2] },
+    });
+    const s = (await json("/catalog")).settings;
+    const payload = {
+      fullName: "Customer",
+      email: customer.email,
+      discord: "",
+      notes: "Local test",
+      agreed: true,
+      requestId: randomUUID(),
+      termsRevision: s.revision,
+      items: [
+        {
+          ...item,
+          expectedPrice: 1200,
+          currency: "USD",
+          revision: product.revision,
+        },
+      ],
+    };
+    await check(
+      "price tampering, unverified accounts and empty agreements rejected",
+      async () => {
+        for (const [data, token, status] of [
+          [
+            { ...payload, items: [{ ...payload.items[0], expectedPrice: 1 }] },
+            customer.token,
+            409,
+          ],
+          [{ ...payload, email: unverified.email }, unverified.token, 403],
+          [{ ...payload, agreed: false }, customer.token, 400],
+        ])
+          assert.equal(
+            (await request("/api/orders", { method: "POST", token, data }))
+              .status,
+            status,
+          );
+      },
+    );
+    const created = await json("/orders", {
+      method: "POST",
+      token: customer.token,
+      data: payload,
+    });
+    await check(
+      "duplicate retries return one order and preserve other bag editions",
+      async () => {
+        const retry = await json("/orders", {
+          method: "POST",
+          token: customer.token,
+          data: payload,
+        });
+        assert.equal(retry.id, created.id);
+        const list = await json("/orders", { token: customer.token });
+        assert.equal(list.length, 1);
+        assert.equal(list[0].total, 1200);
+        assert.equal(list[0].status, "Pending");
+        assert.deepEqual((await json("/me", { token: customer.token })).items, [
+          item2,
+        ]);
+        assert.equal(
+          (
+            await request("/api/orders", {
+              method: "POST",
+              token: customer.token,
+              data: { ...payload, notes: "Changed" },
+            })
+          ).status,
+          409,
+        );
+      },
+    );
+    await check(
+      "ownership, status transitions and internal note isolation",
+      async () => {
+        assert.equal(
+          (await request("/api/orders/" + created.id, { token: other.token }))
+            .status,
+          404,
+        );
+        assert.equal(
+          (
+            await request("/api/admin/orders/" + created.id, {
+              method: "PUT",
+              token: admin.token,
+              data: { status: "Fulfilled", customerNote: "", internalNote: "" },
+            })
+          ).status,
+          409,
+        );
+        for (const status of ["Confirmed", "Processing", "Fulfilled"])
+          await json("/admin/orders/" + created.id, {
+            method: "PUT",
+            token: admin.token,
+            data: {
+              status,
+              customerNote: "Creator confirmation.",
+              internalNote: "Private creator note.",
+            },
+          });
+        const own = await json("/orders/" + created.id, {
+          token: customer.token,
+        });
+        assert.equal(own.status, "Fulfilled");
+        assert.equal(own.internalNote, undefined);
+        assert.equal(own.customerNote, "Creator confirmation.");
+        assert.equal(
+          (await json("/admin/orders/" + created.id, { token: admin.token }))
+            .internalNote,
+          "Private creator note.",
+        );
+      },
+    );
+    await check(
+      "Firestore and Storage rules enforce direct-client boundaries",
+      async () => {
+        const { initializeTestEnvironment, assertFails, assertSucceeds } =
+          await import("@firebase/rules-unit-testing");
+        const { doc, getDoc, setDoc } = await import("firebase/firestore"),
+          { ref, getBytes, uploadBytes } = await import("firebase/storage");
+        const tests = await initializeTestEnvironment({
+          projectId: "demo-nauth",
+          firestore: {
+            host: "127.0.0.1",
+            port: 8182,
+            rules: await readFile("firestore.rules", "utf8"),
+          },
+          storage: {
+            host: "127.0.0.1",
+            port: 9292,
+            rules: await readFile("storage.rules", "utf8"),
+          },
+        });
+        try {
+          const own = tests.authenticatedContext(customer.uid),
+            alien = tests.authenticatedContext(other.uid),
+            guest = tests.unauthenticatedContext();
+          await assertSucceeds(
+            getDoc(doc(own.firestore(), "orders", created.id)),
+          );
+          await assertFails(
+            getDoc(doc(alien.firestore(), "orders", created.id)),
+          );
+          await assertFails(
+            getDoc(doc(guest.firestore(), "orders", created.id)),
+          );
+          await assertFails(
+            setDoc(doc(own.firestore(), "orders", "forged"), {
+              userId: customer.uid,
+            }),
+          );
+          await assertFails(
+            setDoc(doc(own.firestore(), "users", customer.uid), {
+              role: "admin",
+            }),
+          );
+          await assertFails(
+            getDoc(doc(own.firestore(), "orderNotes", created.id)),
+          );
+          await assertFails(
+            getDoc(doc(guest.firestore(), "products", "draft")),
+          );
+          await getStorage(app)
+            .bucket()
+            .file("private/test.bin")
+            .save(Buffer.from("secret"));
+          await assertFails(
+            getBytes(
+              ref(
+                own.storage("gs://demo-nauth.appspot.com"),
+                "private/test.bin",
+              ),
+            ),
+          );
+          await assertFails(
+            uploadBytes(
+              ref(
+                own.storage("gs://demo-nauth.appspot.com"),
+                "previews/forged.webp",
+              ),
+              new Uint8Array([1]),
+            ),
+          );
+          const filename = product.thumbnail.split("/").pop();
+          assert.ok(
+            (
+              await getBytes(
+                ref(
+                  guest.storage("gs://demo-nauth.appspot.com"),
+                  "previews/" + filename,
+                ),
+              )
+            ).byteLength > 100,
+          );
+        } finally {
+          await tests.cleanup();
+        }
+      },
+    );
+    await check(
+      "transactional order rate limit survives requests with new retry keys",
+      async () => {
+        for (let i = 0; i < 4; i++) {
+          await json("/cart", {
+            method: "PATCH",
+            token: customer.token,
+            data: { add: [item] },
+          });
+          await json("/orders", {
+            method: "POST",
+            token: customer.token,
+            data: { ...payload, requestId: randomUUID() },
+          });
+        }
+        await json("/cart", {
+          method: "PATCH",
+          token: customer.token,
+          data: { add: [item] },
+        });
+        assert.equal(
+          (
+            await request("/api/orders", {
+              method: "POST",
+              token: customer.token,
+              data: { ...payload, requestId: randomUUID() },
+            })
+          ).status,
+          429,
+        );
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.goto(base);
+    await page.getByRole("region", { name: "Featured assets" }).waitFor();
+    await page.screenshot({
+      path: output + "/home-desktop.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await check(
+      "featured showcase supports button, keyboard and drag navigation",
+      async () => {
+        const track = page.getByRole("region", { name: "Featured assets" });
+        await page.getByRole("button", { name: "Next featured asset" }).click();
+        await page.waitForTimeout(500);
+        assert.ok((await track.evaluate((e) => e.scrollLeft)) > 0);
+        await track.focus();
+        await page.keyboard.press("ArrowLeft");
+        await page.waitForTimeout(500);
+        const box = await track.boundingBox();
+        await page.mouse.move(box.x + box.width * 0.8, box.y + 60);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 50, box.y + 60, { steps: 15 });
+        await page.mouse.up();
+        assert.ok((await track.evaluate((e) => e.scrollLeft)) > 0);
+      },
+    );
+    for (const width of [375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(base);
+      await page.locator(".hero h1").waitFor();
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth + 1,
+        ),
+        "No horizontal overflow " + width,
+      );
+      if (width === 375)
+        await page.screenshot({
+          path: output + "/home-mobile.png",
+          animations: "disabled",
+          fullPage: true,
+        });
+    }
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.goto(base + "/products?q=Ribbon");
+    await page.getByRole("heading", { name: "Make it your world." }).waitFor();
+    assert.equal(await page.locator(".catalog-results .card").count(), 1);
+    await page.screenshot({
+      path: output + "/catalog-desktop.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.goto(base + "/products/fixture-0");
+    await page.getByRole("heading", { name: "Ribbon Study / 01" }).waitFor();
+    await check(
+      "image expansion, zoom and explicitly loaded 3D preview",
+      async () => {
+        let modelRequests = 0;
+        const trackModel = (request) => {
+          if (request.url().includes(modelPreview.url)) modelRequests++;
+        };
+        page.on("request", trackModel);
+        await page
+          .getByRole("button", { name: "Expand product image" })
+          .click();
+        await page.getByRole("dialog").waitFor();
+        await page.getByRole("button", { name: "Toggle image zoom" }).click();
+        assert.equal(await page.locator(".lightbox-image.zoom").count(), 1);
+        await page.keyboard.press("Escape");
+        await page
+          .getByRole("button", { name: "Preview 2 model", exact: true })
+          .click();
+        assert.equal(await page.locator("model-viewer").count(), 0);
+        await page.waitForTimeout(100);
+        assert.equal(modelRequests, 0);
+        await page
+          .getByRole("button", { name: "Load 3D preview", exact: true })
+          .click();
+        await page.waitForFunction(
+          () => document.querySelector("model-viewer")?.loaded,
+          {},
+          { timeout: 30000 },
+        );
+        assert.ok(modelRequests > 0);
+        page.off("request", trackModel);
+        await page
+          .getByRole("button", { name: "Preview 1", exact: true })
+          .click();
+        assert.equal(await page.locator("model-viewer").count(), 0);
+      },
+    );
+    await page.getByLabel("Edition", { exact: true }).selectOption("lite");
+    assert.equal(
+      await page.getByLabel("License", { exact: true }).inputValue(),
+      "personal",
+    );
+    await page.getByRole("button", { name: "Add to Bag", exact: true }).click();
+    await page.getByText("Added to your bag.").waitFor();
+    await page.screenshot({
+      path: output + "/product-desktop.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 375, height: 900 });
+    await page.screenshot({
+      path: output + "/product-mobile.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.goto(base + "/cart");
+    await page.getByRole("heading", { name: "The bag." }).waitFor();
+    await page.screenshot({
+      path: output + "/bag-mobile.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.goto(base + "/login");
+    await page.getByLabel("Email address").fill(other.email);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("Local-Fixture-48!");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.waitForURL("**/products");
+    await page.goto(base + "/orders");
+    await page.getByRole("heading", { name: "Order history." }).waitFor();
+    await page.screenshot({
+      path: output + "/orders-mobile.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.goto(base + "/checkout");
+    await page.getByRole("heading", { name: "Order request." }).waitFor();
+    await page.getByLabel("Customer name").waitFor();
+    await page.screenshot({
+      path: output + "/request-mobile.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.getByLabel("Customer name").fill("Browser customer");
+    await page.getByRole("checkbox").check();
+    await page
+      .getByRole("button", { name: "Submit Order Request", exact: true })
+      .click();
+    await page.waitForURL("**/orders/N-*");
+    await page
+      .getByText("Your request has been received.", { exact: false })
+      .waitFor();
+    await page.screenshot({
+      path: output + "/confirmation-mobile.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.waitForURL(base + "/");
+    await page.goto(base + "/login");
+    await page.getByLabel("Email address").fill(admin.email);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("Local-Fixture-48!");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    // A saved protected destination can be restored after sign-in. Wait for
+    // the authenticated admin menu instead of assuming a particular redirect.
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Studio admin", exact: true })
+      .waitFor();
+    await page.goto(base + "/admin");
+    await page.getByRole("heading", { name: "Studio overview." }).waitFor();
+    await page.getByText("Published products", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.screenshot({
+      path: output + "/admin-desktop.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 375, height: 900 });
+    await page.screenshot({
+      path: output + "/admin-mobile.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.goto(base + "/admin/products/fixture-0/edit");
+    await page.getByLabel("Title", { exact: true }).waitFor();
+    await page
+      .getByLabel("Title", { exact: true })
+      .fill("Ribbon Study revised");
+    await page.getByRole("button", { name: "Save asset", exact: true }).click();
+    await page.waitForURL("**/admin/products");
+    assert.equal(
+      (await json("/admin/catalog", { token: admin.token })).products.find(
+        (p) => p.id === "fixture-0",
+      ).title,
+      "Ribbon Study revised",
+    );
+    await check(
+      "browser routes, guest bag, account history and admin editing",
+      async () => assert.deepEqual(errors, []),
+    );
+    await check(
+      "primary routes fit 375, 768, 1024 and 1440 pixel screens",
+      async () => {
+        for (const width of [375, 768, 1024, 1440]) {
+          await page.setViewportSize({ width, height: 1000 });
+          for (const path of [
+            "/products",
+            "/products/fixture-0",
+            "/collections",
+            "/about",
+            "/support",
+            "/profile",
+            "/admin/products",
+            "/admin/settings",
+          ]) {
+            await page.goto(base + path);
+            await page.locator("main h1").first().waitFor();
+            await page.waitForTimeout(75);
+            assert.ok(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth + 1,
+              ),
+              path + " fits " + width,
+            );
+            if (width === 375 && path === "/products")
+              await page.screenshot({
+                path: output + "/catalog-mobile.png",
+                animations: "disabled",
+                fullPage: true,
+              });
+            if (width === 375 && path === "/profile")
+              await page.screenshot({
+                path: output + "/profile-mobile.png",
+                animations: "disabled",
+                fullPage: true,
+              });
+            if (width === 1440 && path === "/collections")
+              await page.screenshot({
+                path: output + "/collections-desktop.png",
+                animations: "disabled",
+                fullPage: true,
+              });
+          }
+        }
+      },
+    );
+    await browser.close();
+    await command(
+      [
+        "node_modules/lighthouse/cli/index.js",
+        base + "/",
+        "--quiet",
+        "--chrome-flags=--headless --no-sandbox --disable-dev-shm-usage",
+        "--output=json",
+        "--output-path=output/lighthouse-mobile.json",
+        "--only-categories=performance,accessibility,best-practices,seo",
+      ],
+      {
+        ...process.env,
+        CHROME_PATH:
+          process.env.CHROME_PATH ||
+          (existsSync("C:/Program Files/Google/Chrome/Application/chrome.exe")
+            ? "C:/Program Files/Google/Chrome/Application/chrome.exe"
+            : chromium.executablePath()),
+      },
+    );
+    const lighthouse = JSON.parse(
+      await readFile("output/lighthouse-mobile.json", "utf8"),
+    );
+    const { ReportGenerator } =
+      await import("lighthouse/report/generator/report-generator.js");
+    await writeFile(
+      "output/lighthouse-mobile.html",
+      ReportGenerator.generateReport(lighthouse, "html"),
+    );
+    console.log(
+      "Lighthouse",
+      Object.fromEntries(
+        Object.entries(lighthouse.categories).map(([k, v]) => [
+          k,
+          v.score * 100,
+        ]),
+      ),
+    );
+    await writeFile(
+      "output/verification.json",
+      JSON.stringify(
+        {
+          date: new Date().toISOString(),
+          project: "demo-nauth",
+          checks: results,
+          screenshots: output,
+          lighthouse: Object.fromEntries(
+            Object.entries(lighthouse.categories).map(([name, category]) => [
+              name,
+              category.score * 100,
+            ]),
+          ),
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    await browser.close();
+  }
+} finally {
+  server.kill();
+}

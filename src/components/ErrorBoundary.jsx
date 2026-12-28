@@ -1,4 +1,4 @@
-import { Component } from 'react';
+import { Component } from "react";
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -14,9 +14,9 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     if (import.meta.env.DEV) {
-      console.error('Uncaught application error:', error);
+      console.error("Uncaught application error:", error);
       if (info?.componentStack) {
-        console.error('Component stack:', info.componentStack);
+        console.error("Component stack:", info.componentStack);
       }
     }
   }
@@ -26,7 +26,7 @@ export default class ErrorBoundary extends Component {
   }
 
   handleHome() {
-    window.location.assign('/');
+    window.location.assign("/");
   }
 
   render() {
@@ -36,13 +36,22 @@ export default class ErrorBoundary extends Component {
     return (
       <div className="error-boundary">
         <h1>Something went wrong.</h1>
-        <p>The page hit an unexpected error. You can reload it or return to the home page.</p>
+        <p>
+          The page hit an unexpected error. You can reload it or return to the
+          home page.
+        </p>
         {import.meta.env.DEV && (
-          <pre className="error-boundary-detail">{String(error?.message || error)}</pre>
+          <pre className="error-boundary-detail">
+            {String(error?.message || error)}
+          </pre>
         )}
         <div className="error-boundary-actions">
-          <button type="button" className="button" onClick={this.handleReload}>Reload page</button>
-          <button type="button" className="text-btn" onClick={this.handleHome}>Return home</button>
+          <button type="button" className="button" onClick={this.handleReload}>
+            Reload page
+          </button>
+          <button type="button" className="text-btn" onClick={this.handleHome}>
+            Return home
+          </button>
         </div>
       </div>
     );

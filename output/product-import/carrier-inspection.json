@@ -1,0 +1,78 @@
+{
+  "authoringVersion": "5.3.1",
+  "scene": "MODULAR_CARRIER \u2022 Select View Layer for Variant",
+  "savedViewLayer": "C_Heavy_Tactical",
+  "sourceResolution": [
+    800,
+    800
+  ],
+  "rigs": 0,
+  "images": [
+    {
+      "name": "Carrier_Atlas_AO_2K.png",
+      "size": [
+        2048,
+        2048
+      ],
+      "packed": true
+    },
+    {
+      "name": "Carrier_Atlas_BaseColor_2K.png",
+      "size": [
+        2048,
+        2048
+      ],
+      "packed": true
+    },
+    {
+      "name": "Carrier_Atlas_Metallic_2K.png",
+      "size": [
+        2048,
+        2048
+      ],
+      "packed": true
+    },
+    {
+      "name": "Carrier_Atlas_Normal_2K.png",
+      "size": [
+        2048,
+        2048
+      ],
+      "packed": true
+    },
+    {
+      "name": "Carrier_Atlas_Roughness_2K.png",
+      "size": [
+        2048,
+        2048
+      ],
+      "packed": true
+    }
+  ],
+  "configurations": [
+    {
+      "name": "A_Lightweight",
+      "meshObjects": 17,
+      "triangles": 13348,
+      "materials": [
+        "Carrier \u2022 Shared 2K PBR"
+      ]
+    },
+    {
+      "name": "B_Assault",
+      "meshObjects": 38,
+      "triangles": 26338,
+      "materials": [
+        "Carrier \u2022 Shared 2K PBR"
+      ]
+    },
+    {
+      "name": "C_Heavy_Tactical",
+      "meshObjects": 46,
+      "triangles": 33038,
+      "materials": [
+        "Carrier \u2022 Shared 2K PBR"
+      ]
+    }
+  ]
+}

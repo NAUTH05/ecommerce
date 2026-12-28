@@ -1,243 +1,1180 @@
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useState } from "react";
 import {
-  deleteCategory,
-  deleteProduct,
-  getManagedCategories,
-  getManagedProduct,
-  getManagedProducts,
-  getOrder,
-  getOrders,
-  getUsers,
-  orderStatuses,
-  updateOrderStatus,
-  upsertCategory,
-  upsertProduct,
-} from '../services/firestore';
-
-const emptyProduct = { name: '', description: '', price: '', stock: '', categoryId: '', imageUrl: '' };
-
-function dateValue(value) {
-  if (!value) return 'Not available';
-  if (typeof value.toDate === 'function') return value.toDate().toLocaleString();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Not available' : date.toLocaleString();
-}
-
-function money(value) {
-  const amount = Number(value);
-  return `$${(Number.isFinite(amount) ? amount : 0).toFixed(2)}`;
-}
-
-function safeText(value) {
-  return value == null ? '' : String(value);
-}
-
-function ErrorMessage({ children }) {
-  return children ? <div className="notice error">{children}</div> : null;
-}
-
-function SuccessMessage({ children }) {
-  return children ? <div className="notice">{children}</div> : null;
-}
-
-export function AdminRoute() {
-  const { user, profile, loading } = useAuth();
-  if (loading) return <div className="loading">Loading...</div>;
-  if (!user) return <Navigate to="/login" replace />;
-  if (profile?.role !== 'admin') return <Navigate to="/forbidden" replace />;
-  return <AdminLayout />;
-}
-
-function AdminLayout() {
-  const { logout } = useAuth();
-  const navigate = useNavigate();
-  const links = [
-    ['/admin', 'Dashboard', true],
-    ['/admin/products', 'Products'],
-    ['/admin/categories', 'Categories'],
-    ['/admin/orders', 'Orders'],
-    ['/admin/users', 'Users'],
-  ];
-
-  const leave = async () => {
-    await logout();
-    navigate('/');
-  };
-
+  Link,
+  NavLink,
+  Route,
+  Routes,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
+import { Plus, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
+import { api, useResource } from "../services/firestore";
+import { Art, Check, Field, Notice, Wait, dateText } from "../components/UI";
+import { ProductView } from "../pages/Detail";
+import { OrderBody } from "../pages/Orders";
+import {
+  commonCategories,
+  currencies,
+  defaults,
+  statuses,
+  transitions,
+  slugify,
+  money,
+  prices,
+} from "../../shared/store";
+const empty = {
+  title: "",
+  slug: "",
+  shortDescription: "",
+  description: "",
+  categoryId: "",
+  tags: [],
+  thumbnail: "",
+  mediaGallery: [],
+  featured: false,
+  available: true,
+  status: "draft",
+  currency: "USD",
+  editions: [],
+  licenses: [],
+  version: "",
+  platforms: [],
+  software: [],
+  compatibility: [],
+  fileFormats: [],
+  technicalSpecifications: [],
+  installationGuide: "",
+  changelog: "",
+  relatedIds: [],
+};
+const uid = () => crypto.randomUUID();
+function Heading({ title, children }) {
   return (
-    <section className="admin-shell">
-      <aside className="admin-sidebar">
-        <div>
-          <p className="eyebrow">ADMIN SPACE</p>
-          <h1>Operations</h1>
+    <div className="heading">
+      <div>
+        <p className="eyebrow">STUDIO ADMIN</p>
+        <h1>{title}</h1>
+      </div>
+      {children}
+    </div>
+  );
+}
+function Upload({ onUpload, images = false }) {
+  const [busy, set] = useState(false),
+    [error, fail] = useState("");
+  return (
+    <div>
+      <label className="upload">
+        {busy ? "Uploading…" : "Upload public preview"}
+        <input
+          disabled={busy}
+          type="file"
+          accept={
+            images
+              ? "image/png,image/jpeg,image/webp,image/avif"
+              : "image/png,image/jpeg,image/webp,image/avif,video/mp4,video/webm,.glb,.gltf"
+          }
+          onChange={async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            set(true);
+            fail("");
+            try {
+              const media = await api("/admin/media", "POST", file);
+              onUpload(media);
+            } catch (error) {
+              fail(error.message);
+            } finally {
+              set(false);
+              e.target.value = "";
+            }
+          }}
+        />
+      </label>
+      <Notice error>{error}</Notice>
+    </div>
+  );
+}
+function TagField({ label, value, onChange }) {
+  const [input, set] = useState(value.join(", "));
+  return (
+    <Field
+      label={label + " (comma separated)"}
+      value={input}
+      onChange={(v) => {
+        set(v);
+        onChange([
+          ...new Set(
+            v
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
+          ),
+        ]);
+      }}
+    />
+  );
+}
+function Repeater({ title, value, onChange, blank, render }) {
+  return (
+    <section className="subform">
+      <h2>{title}</h2>
+      {value.map((row, i) => (
+        <div className="repeat-row" key={row.id || i}>
+          {render(
+            row,
+            (next) =>
+              onChange(value.map((v, k) => (k === i ? { ...v, ...next } : v))),
+            i,
+          )}
+          <button
+            aria-label={"Remove " + title + " " + (i + 1)}
+            className="text-link danger"
+            type="button"
+            onClick={() => onChange(value.filter((_, k) => k !== i))}
+          >
+            <Trash2 size={15} /> Remove
+          </button>
         </div>
-        <nav className="admin-nav">
-          {links.map(([to, label, end]) => (
-            <NavLink key={to} to={to} end={end}>{label}</NavLink>
-          ))}
-        </nav>
-        <div className="admin-nav-bottom">
-          <Link to="/">Back to store</Link>
-          <button className="link-btn" onClick={leave}>Logout</button>
-        </div>
-      </aside>
-      <main className="admin-content">
-        <Routes>
-          <Route index element={<AdminDashboard />} />
-          <Route path="products" element={<AdminProducts />} />
-          <Route path="products/new" element={<ProductForm />} />
-          <Route path="products/:id/edit" element={<ProductForm />} />
-          <Route path="categories" element={<AdminCategories />} />
-          <Route path="orders" element={<AdminOrders />} />
-          <Route path="orders/:id" element={<AdminOrderDetail />} />
-          <Route path="users" element={<AdminUsers />} />
-          <Route path="*" element={<Navigate to="/admin" replace />} />
-        </Routes>
-        <Outlet />
-      </main>
+      ))}
+      <button
+        className="button secondary"
+        type="button"
+        onClick={() =>
+          onChange([
+            ...value,
+            typeof blank === "function" ? blank() : { ...blank },
+          ])
+        }
+      >
+        <Plus size={16} /> Add {title.toLowerCase()}
+      </button>
     </section>
   );
 }
-
-function AdminHeading({ eyebrow, title, action }) {
-  return <div className="admin-heading"><div><p className="eyebrow">{eyebrow}</p><h2>{title}</h2></div>{action}</div>;
-}
-
-function AdminDashboard() {
-  const [data, setData] = useState({ products: [], categories: [], users: [], orders: [] });
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([getManagedProducts(), getManagedCategories(), getUsers(), getOrders('all', true)])
-      .then(([products, categories, users, orders]) => { if (!cancelled) setData({ products, categories, users, orders }); })
-      .catch((loadError) => { if (!cancelled) setError(loadError.message); });
-    return () => { cancelled = true; };
-  }, []);
-
-  const completed = data.orders.filter((order) => order.status === 'Completed');
-  const pending = data.orders.filter((order) => order.status === 'Pending');
-  const lowStock = data.products.filter((product) => Number(product.stock) <= 5);
-  const stats = [
-    ['Total products', data.products.length],
-    ['Total categories', data.categories.length],
-    ['Customers', data.users.filter((user) => user.role !== 'admin').length],
-    ['Total orders', data.orders.length],
-    ['Pending orders', pending.length],
-    ['Completed orders', completed.length],
-    ['Completed revenue', money(completed.reduce((total, order) => total + Number(order.total), 0))],
-  ];
-
-  return <div>
-    <AdminHeading eyebrow="ADMIN DASHBOARD" title="Overview" />
-    <ErrorMessage>{error}</ErrorMessage>
-    <div className="stats admin-stats">{stats.map(([label, value]) => <div className="stat" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
-    <div className="admin-columns">
-      <section className="admin-panel"><div className="admin-panel-head"><h3>Recent orders</h3><Link to="/admin/orders">View all</Link></div>{data.orders.slice(0, 5).map((order) => <Link className="admin-row" to={`/admin/orders/${order.id}`} key={order.id}><span>#{safeText(order.id).slice(0, 8)}<small>{order.customerName || order.email}</small></span><span className="status">{order.status}</span><strong>{money(order.total)}</strong></Link>)}{!data.orders.length && <p>No orders yet.</p>}</section>
-      <section className="admin-panel"><div className="admin-panel-head"><h3>Stock attention</h3><Link to="/admin/products">Manage</Link></div>{lowStock.map((product) => <Link className="admin-row" to={`/admin/products/${product.id}/edit`} key={product.id}><span>{product.name}<small>{product.stock === 0 ? 'Out of stock' : 'Low stock'}</small></span><strong className={product.stock === 0 ? 'danger' : ''}>{product.stock}</strong></Link>)}{!lowStock.length && <p>All products have more than five units.</p>}</section>
-    </div>
-  </div>;
-}
-
-function AdminProducts() {
-  const location = useLocation();
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('all');
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState(location.state?.message || '');
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([getManagedProducts(), getManagedCategories()])
-      .then(([nextProducts, nextCategories]) => { if (!cancelled) { setProducts(nextProducts); setCategories(nextCategories); } })
-      .catch((loadError) => { if (!cancelled) setError(loadError.message); });
-    return () => { cancelled = true; };
-  }, []);
-  useEffect(() => { if (location.state?.message) window.history.replaceState({}, '', location.pathname); }, [location]);
-  const shown = products.filter((product) => safeText(product.name).toLowerCase().includes(search.toLowerCase()) && (category === 'all' || product.categoryId === category));
-  const remove = async (product) => { if (!window.confirm(`Are you sure you want to delete ${product.name}?`)) return; setError(''); try { await deleteProduct(product.id); setProducts((items) => items.filter((item) => item.id !== product.id)); setMessage('Product deleted successfully.'); } catch (deleteError) { setError(deleteError.message); } };
-
-  return <div>
-    <AdminHeading eyebrow="CATALOG" title="Products" action={<Link className="button" to="/admin/products/new">Add product</Link>} />
-    <SuccessMessage>{message}</SuccessMessage><ErrorMessage>{error}</ErrorMessage>
-    <div className="toolbar admin-toolbar"><input aria-label="Search products" placeholder="Search products..." value={search} onChange={(event) => setSearch(event.target.value)} /><select aria-label="Filter products by category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="all">All categories</option>{categories.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
-    <section className="admin-panel admin-table"><div className="admin-table-head"><span>Product</span><span>Category</span><span>Price</span><span>Stock</span><span>Actions</span></div>{shown.map((product) => <div className="admin-table-row" key={product.id}><span><strong>{product.name}</strong><small>{product.description}</small></span><span>{product.categoryName || 'Uncategorized'}</span><span>{money(product.price)}</span><span className={Number(product.stock) === 0 ? 'danger' : Number(product.stock) <= 5 ? 'stock-warning' : ''}>{product.stock}</span><span><Link className="text-btn" to={`/admin/products/${product.id}/edit`}>Edit</Link><button className="text-btn danger" onClick={() => remove(product)}>Delete</button></span></div>)}{!shown.length && <p>No products match the current filters.</p>}</section>
-  </div>;
-}
-
-function ProductForm() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const [form, setForm] = useState(emptyProduct);
-  const [categories, setCategories] = useState([]);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(Boolean(id));
-  useEffect(() => {
-    let cancelled = false;
-    getManagedCategories()
-      .then((nextCategories) => { if (!cancelled) setCategories(nextCategories); })
-      .catch((loadError) => { if (!cancelled) setError(loadError.message); });
-    if (id) {
-      getManagedProduct(id)
-        .then((product) => {
-          if (cancelled) return;
-          if (!product) throw new Error('Product was not found.');
-          setForm({ name: product.name || '', description: product.description || '', price: product.price ?? '', stock: product.stock ?? '', categoryId: product.categoryId || '', imageUrl: product.imageUrl || '' });
-          setLoading(false);
-        })
-        .catch((loadError) => { if (!cancelled) { setError(loadError.message); setLoading(false); } });
-    }
-    return () => { cancelled = true; };
-  }, [id]);
-  const update = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
-  const submit = async (event) => {
-    event.preventDefault(); setError('');
-    const price = Number(form.price); const stock = Number(form.stock);
-    if (!form.name.trim()) return setError('Product name is required.');
-    if (!form.description.trim()) return setError('Description is required.');
-    if (!Number.isFinite(price) || price <= 0) return setError('Price must be greater than 0.');
-    if (!Number.isInteger(stock) || stock < 0) return setError('Stock must be a whole number greater than or equal to 0.');
-    if (!form.categoryId) return setError('Category is required.');
-    try { await upsertProduct({ ...form, id, name: form.name.trim(), description: form.description.trim(), price, stock, categoryName: categories.find((item) => item.id === form.categoryId)?.name }); navigate('/admin/products', { state: { message: id ? 'Product updated successfully.' : 'Product created successfully.' } }); } catch (saveError) { setError(saveError.message); }
+function OrderedProducts({ value, onChange, products }) {
+  const move = (i, d) => {
+    const next = [...value];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    onChange(next);
   };
-  if (loading) return <div className="loading">Loading...</div>;
-  return <div><AdminHeading eyebrow={id ? 'CATALOG / EDIT' : 'CATALOG / NEW'} title={id ? 'Edit product' : 'Add product'} /><ErrorMessage>{error}</ErrorMessage><form className="admin-form-large" onSubmit={submit}><label>Product name<input required value={form.name} onChange={update('name')} /></label><label>Description<textarea required value={form.description} onChange={update('description')} /></label><div className="admin-form-grid"><label>Price<input type="number" min="0.01" step="0.01" value={form.price} onChange={update('price')} /></label><label>Stock<input type="number" min="0" step="1" value={form.stock} onChange={update('stock')} /></label><label>Category<select value={form.categoryId} onChange={update('categoryId')}><option value="">Select category</option>{categories.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label></div><label>Image URL<input value={form.imageUrl} onChange={update('imageUrl')} /></label><div className="admin-actions"><button className="button">{id ? 'Update product' : 'Create product'}</button><Link className="text-btn" to="/admin/products">Cancel</Link></div></form></div>;
+  return (
+    <div className="stack">
+      {value.map((id, i) => (
+        <div className="between" key={id}>
+          <span>{products.find((p) => p.id === id)?.title || id}</span>
+          <div className="row">
+            <button
+              type="button"
+              aria-label="Move product up"
+              disabled={!i}
+              onClick={() => move(i, -1)}
+            >
+              <ArrowUp size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label="Move product down"
+              disabled={i === value.length - 1}
+              onClick={() => move(i, 1)}
+            >
+              <ArrowDown size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label="Remove product"
+              onClick={() => onChange(value.filter((k) => k !== id))}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </div>
+      ))}
+      <Field
+        label="Add product"
+        value=""
+        onChange={(id) => id && onChange([...value, id])}
+        choices={[
+          ["", "Select a product"],
+          ...products
+            .filter((p) => !value.includes(p.id))
+            .map((p) => [p.id, p.title]),
+        ]}
+      />
+    </div>
+  );
 }
-
-function AdminCategories() {
-  const [categories, setCategories] = useState([]); const [name, setName] = useState(''); const [icon, setIcon] = useState('◈'); const [editing, setEditing] = useState(null); const [error, setError] = useState(''); const [message, setMessage] = useState('');
-  const load = () => getManagedCategories().then(setCategories).catch((loadError) => setError(loadError.message)); useEffect(() => { let cancelled = false; getManagedCategories().then((nextCategories) => { if (!cancelled) setCategories(nextCategories); }).catch((loadError) => { if (!cancelled) setError(loadError.message); }); return () => { cancelled = true; }; }, []);
-  const submit = async (event) => { event.preventDefault(); setError(''); const cleanName = name.trim(); if (!cleanName) return setError('Category name is required.'); if (categories.some((item) => item.id !== editing?.id && safeText(item.name).toLowerCase() === cleanName.toLowerCase())) return setError('A category with this name already exists.'); try { await upsertCategory({ id: editing?.id, name: cleanName, icon: icon || '◈' }); setMessage(editing ? 'Category updated successfully.' : 'Category created successfully.'); setName(''); setIcon('◈'); setEditing(null); load(); } catch (saveError) { setError(saveError.message); } };
-  const remove = async (category) => { if (!window.confirm(`Are you sure you want to delete ${category.name}?`)) return; setError(''); try { await deleteCategory(category.id); setCategories((items) => items.filter((item) => item.id !== category.id)); setMessage('Category deleted successfully.'); } catch (deleteError) { setError(deleteError.message); } };
-  return <div><AdminHeading eyebrow="CATALOG" title="Categories" /><SuccessMessage>{message}</SuccessMessage><ErrorMessage>{error}</ErrorMessage><form className="admin-inline-form" onSubmit={submit}><input aria-label="Category name" required placeholder="Category name" value={name} onChange={(event) => setName(event.target.value)} /><input aria-label="Category icon" maxLength="2" value={icon} onChange={(event) => setIcon(event.target.value)} /><button className="button">{editing ? 'Update category' : 'Add category'}</button>{editing && <button type="button" className="text-btn" onClick={() => { setEditing(null); setName(''); setIcon('◈'); }}>Cancel</button>}</form><section className="admin-panel admin-list">{categories.map((category) => <div className="admin-row" key={category.id}><span>{category.icon || '◈'} <strong>{category.name}</strong></span><span><button className="text-btn" onClick={() => { setEditing(category); setName(category.name); setIcon(category.icon || '◈'); }}>Edit</button><button className="text-btn danger" onClick={() => remove(category)}>Delete</button></span></div>)}</section></div>;
+function Dashboard() {
+  const cat = useResource("/admin/catalog"),
+    orders = useResource("/admin/orders");
+  return (
+    <>
+      <Heading title="Studio overview." />
+      <Wait resource={cat}>
+        {(data) => (
+          <Wait resource={orders}>
+            {(list) => (
+              <>
+                <div className="stats">
+                  {[
+                    [
+                      "Published products",
+                      data.products.filter((p) => p.status === "published")
+                        .length,
+                    ],
+                    [
+                      "Draft products",
+                      data.products.filter((p) => p.status === "draft").length,
+                    ],
+                    ...["Pending", "Confirmed", "Fulfilled"].map((s) => [
+                      s + " orders",
+                      list.filter((o) => o.status === s).length,
+                    ]),
+                  ].map(([name, value]) => (
+                    <div className="panel" key={name}>
+                      <span>{name}</span>
+                      <strong>{value}</strong>
+                    </div>
+                  ))}
+                </div>
+                <section className="panel">
+                  <h2>Recent order requests</h2>
+                  {list.slice(0, 6).map((o) => (
+                    <Link
+                      className="order-row"
+                      key={o.id}
+                      to={"/admin/orders/" + o.id}
+                    >
+                      <strong>{o.id}</strong>
+                      <span>{o.customerName}</span>
+                      <span className="status">{o.status}</span>
+                    </Link>
+                  ))}
+                  {!list.length && <p>No order requests yet.</p>}
+                </section>
+                <Link className="button" to="/admin/products/new">
+                  Create an asset <Plus size={17} />
+                </Link>
+              </>
+            )}
+          </Wait>
+        )}
+      </Wait>
+    </>
+  );
 }
-
-function AdminOrders() {
-  const [orders, setOrders] = useState([]); const [search, setSearch] = useState(''); const [status, setStatus] = useState('all'); const [error, setError] = useState(''); const [message, setMessage] = useState('');
-  useEffect(() => { let cancelled = false; getOrders('all', true).then((nextOrders) => { if (!cancelled) setOrders(nextOrders); }).catch((loadError) => { if (!cancelled) setError(loadError.message); }); return () => { cancelled = true; }; }, []);
-  const shown = orders.filter((order) => `${order.id} ${order.customerName || ''} ${order.email || ''}`.toLowerCase().includes(search.toLowerCase()) && (status === 'all' || order.status === status));
-  const changeStatus = async (order, nextStatus) => { setError(''); try { await updateOrderStatus(order.id, nextStatus); setOrders((items) => items.map((item) => item.id === order.id ? { ...item, status: nextStatus } : item)); setMessage('Order status updated successfully.'); } catch (updateError) { setError(updateError.message); } };
-  return <div><AdminHeading eyebrow="FULFILLMENT" title="Orders" /><SuccessMessage>{message}</SuccessMessage><ErrorMessage>{error}</ErrorMessage><div className="toolbar admin-toolbar"><input aria-label="Search orders" placeholder="Search by order, customer, or email..." value={search} onChange={(event) => setSearch(event.target.value)} /><select aria-label="Filter orders by status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option>{orderStatuses.map((item) => <option key={item}>{item}</option>)}</select></div><section className="admin-panel admin-table"><div className="admin-table-head"><span>Order</span><span>Customer</span><span>Total</span><span>Status</span><span>Details</span></div>{shown.map((order) => <div className="admin-table-row" key={order.id}><span><strong>#{safeText(order.id).slice(0, 8)}</strong><small>{dateValue(order.createdAt)}</small></span><span>{order.customerName || order.email || 'Unknown customer'}</span><span>{money(order.total)}</span><span><select value={order.status} onChange={(event) => changeStatus(order, event.target.value)}>{orderStatuses.map((item) => <option key={item}>{item}</option>)}</select></span><Link className="text-btn" to={`/admin/orders/${order.id}`}>Open</Link></div>)}{!shown.length && <p>No orders match the current filters.</p>}</section></div>;
+function Products() {
+  const resource = useResource("/admin/catalog"),
+    [search, set] = useState("");
+  return (
+    <>
+      <Heading title="Your assets.">
+        <Link className="button" to="/admin/products/new">
+          <Plus size={17} /> New asset
+        </Link>
+      </Heading>
+      <Field label="Search products" value={search} onChange={set} />
+      <Wait resource={resource}>
+        {(data) => (
+          <div className="admin-list">
+            {data.products
+              .filter((p) =>
+                p.title.toLowerCase().includes(search.toLowerCase()),
+              )
+              .map((p) => (
+                <Link
+                  className="admin-product"
+                  key={p.id}
+                  to={"/admin/products/" + p.id + "/edit"}
+                >
+                  <Art src={p.thumbnail} alt="" sizes="100px" />
+                  <div>
+                    <h3>{p.title}</h3>
+                    <small>{p.slug}</small>
+                  </div>
+                  <span className="status">{p.status}</span>
+                  <strong>
+                    {prices(p).length
+                      ? money(p.basePrice, p.currency)
+                      : "Pricing not set"}
+                  </strong>
+                  <span>Edit →</span>
+                </Link>
+              ))}
+            {!data.products.length && (
+              <p className="quiet">Create your first digital asset.</p>
+            )}
+          </div>
+        )}
+      </Wait>
+    </>
+  );
 }
-
-function AdminOrderDetail() {
-  const { id } = useParams(); const [order, setOrder] = useState(null); const [error, setError] = useState(''); const [message, setMessage] = useState('');
-  useEffect(() => { let cancelled = false; getOrder(id).then((nextOrder) => { if (!cancelled) setOrder(nextOrder); }).catch((loadError) => { if (!cancelled) setError(loadError.message); }); return () => { cancelled = true; }; }, [id]);
-  const changeStatus = async (nextStatus) => { try { await updateOrderStatus(id, nextStatus); setOrder((current) => ({ ...current, status: nextStatus })); setMessage('Order status updated successfully.'); } catch (updateError) { setError(updateError.message); } };
-  if (error) return <div><AdminHeading eyebrow="FULFILLMENT" title="Order details" /><ErrorMessage>{error}</ErrorMessage><Link className="text-btn" to="/admin/orders">Back to orders</Link></div>;
-  if (!order) return <div className="loading">Loading...</div>;
-  return <div><AdminHeading eyebrow="FULFILLMENT / ORDER" title={`#${safeText(order.id).slice(0, 8)}`} action={<Link className="text-btn" to="/admin/orders">Back to orders</Link>} /><SuccessMessage>{message}</SuccessMessage><div className="order-detail-grid"><section className="admin-panel"><h3>Customer and shipping</h3><dl><dt>Customer</dt><dd>{order.customerName || 'Not available'}</dd><dt>Email</dt><dd>{order.email || 'Not available'}</dd><dt>Phone</dt><dd>{order.phone || 'Not available'}</dd><dt>Address</dt><dd>{order.shippingAddress || 'Not available'}{order.city ? `, ${order.city}` : ''}</dd><dt>Payment</dt><dd>{order.paymentMethod || 'Not available'}</dd><dt>Created</dt><dd>{dateValue(order.createdAt)}</dd></dl></section><section className="admin-panel"><h3>Order status</h3><select value={order.status} onChange={(event) => changeStatus(event.target.value)}>{orderStatuses.map((item) => <option key={item}>{item}</option>)}</select><p className="order-detail-total">Total <strong>{money(order.total)}</strong></p></section></div><section className="admin-panel"><h3>Items</h3>{(order.items || []).map((item) => <div className="admin-row" key={item.productId}><span><strong>{item.productName}</strong><small>{item.quantity} x {money(item.price)}</small></span><strong>{money(Number(item.price) * Number(item.quantity))}</strong></div>)}</section></div>;
+function ProductForm({ data }) {
+  const { id } = useParams(),
+    navigate = useNavigate(),
+    old = data.products.find((p) => p.id === id),
+    [form, set] = useState(
+      old || { ...empty, currency: data.settings.currency },
+    ),
+    [error, fail] = useState(""),
+    [busy, working] = useState(false),
+    [preview, showPreview] = useState(false);
+  if (id && !old) return <p>Asset not found.</p>;
+  const change = (key, value) => set((f) => ({ ...f, [key]: value })),
+    field = (key, label, props = {}) => (
+      <Field
+        label={label}
+        value={form[key]}
+        onChange={(v) => change(key, v)}
+        {...props}
+      />
+    ),
+    tags = (key, label) => (
+      <TagField
+        label={label}
+        value={form[key]}
+        onChange={(v) => change(key, v)}
+      />
+    );
+  async function submit(e) {
+    e.preventDefault();
+    fail("");
+    working(true);
+    try {
+      await api("/admin/products/" + (id || uid()), "PUT", form);
+      navigate("/admin/products");
+    } catch (error) {
+      fail(error.message);
+    } finally {
+      working(false);
+    }
+  }
+  return (
+    <>
+      <Heading title={old ? "Edit asset." : "Create an asset."}>
+        <button
+          className="button secondary"
+          onClick={() => showPreview(!preview)}
+        >
+          {preview ? "Back to editor" : "Preview draft"}
+        </button>
+      </Heading>
+      {preview ? (
+        <ProductView product={form} preview />
+      ) : (
+        <form className="stack admin-form" onSubmit={submit}>
+          <section className="panel stack">
+            <h2>Product details</h2>
+            {field("title", "Title", { required: true, maxLength: 120 })}
+            <div className="row">
+              {field("slug", "URL slug", {
+                required: true,
+                pattern: "[a-z0-9]+(-[a-z0-9]+)*",
+              })}
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => change("slug", slugify(form.title))}
+              >
+                Generate from title
+              </button>
+            </div>
+            {field("shortDescription", "Short description", {
+              area: true,
+              maxLength: 260,
+            })}
+            {field("description", "Description", {
+              area: true,
+              maxLength: 16000,
+            })}
+            <div className="two">
+              {field("categoryId", "Category", {
+                choices: [
+                  ["", "Select category"],
+                  ...data.categories.map((c) => [c.id, c.name]),
+                ],
+              })}
+              {field("currency", "Currency", { choices: currencies })}
+              {field("version", "Version")}
+              {field("status", "Publication status", {
+                choices: ["draft", "published", "archived"],
+              })}
+            </div>
+            <Check
+              value={form.available}
+              onChange={(v) => change("available", v)}
+            >
+              Available for ordering
+            </Check>
+            <Check
+              value={form.featured}
+              onChange={(v) => change("featured", v)}
+            >
+              Featured in the landing page showcase
+            </Check>
+            {tags("tags", "Search tags")}
+          </section>
+          <section className="panel stack">
+            <h2>Public preview gallery</h2>
+            <p>
+              Upload artwork, videos or self-contained GLB/GLTF previews. These
+              files are publicly accessible. Keep deliverable asset files
+              outside this gallery.
+            </p>
+            <Upload
+              onUpload={(m) =>
+                set((f) => ({
+                  ...f,
+                  mediaGallery: [...f.mediaGallery, m],
+                  thumbnail: f.thumbnail || (m.type === "image" ? m.url : ""),
+                }))
+              }
+            />
+            <div className="media-manager">
+              {form.mediaGallery.map((m, i) => (
+                <div className="panel" key={m.url}>
+                  {m.type === "image" ? (
+                    <Art src={m.url} alt={"Preview " + (i + 1)} sizes="200px" />
+                  ) : (
+                    <p>{m.type} preview</p>
+                  )}
+                  <div className="row">
+                    {m.type === "image" && (
+                      <button
+                        type="button"
+                        className="text-link"
+                        onClick={() => change("thumbnail", m.url)}
+                      >
+                        {form.thumbnail === m.url
+                          ? "✓ Thumbnail"
+                          : "Use thumbnail"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Remove media"
+                      onClick={() =>
+                        set((f) => ({
+                          ...f,
+                          mediaGallery: f.mediaGallery.filter(
+                            (x) => x.url !== m.url,
+                          ),
+                          thumbnail: f.thumbnail === m.url ? "" : f.thumbnail,
+                        }))
+                      }
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="panel stack">
+            <p>
+              Prices are integer minor units. For USD, 1200 means $12.00. JPY
+              and VND use whole units.
+            </p>
+            <Repeater
+              title="Licenses"
+              value={form.licenses}
+              onChange={(v) => change("licenses", v)}
+              blank={() => ({
+                id: uid(),
+                name: "",
+                extraPrice: 0,
+                restrictions: "",
+              })}
+              render={(l, update) => (
+                <>
+                  <Field
+                    label="License name"
+                    required
+                    value={l.name}
+                    onChange={(name) => update({ name })}
+                  />
+                  <Field
+                    label="Additional price in minor units"
+                    required
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={l.extraPrice}
+                    onChange={(v) => update({ extraPrice: Number(v) })}
+                  />
+                  <Field
+                    label="License restrictions"
+                    area
+                    value={l.restrictions}
+                    onChange={(restrictions) => update({ restrictions })}
+                  />
+                </>
+              )}
+            />
+            <Repeater
+              title="Editions"
+              value={form.editions}
+              onChange={(v) => change("editions", v)}
+              blank={() => ({
+                id: uid(),
+                name: "",
+                price: 0,
+                available: true,
+                compatibility: [],
+                files: [],
+                licenseIds: [],
+              })}
+              render={(e, update) => (
+                <>
+                  <div className="two">
+                    <Field
+                      label="Edition name"
+                      required
+                      value={e.name}
+                      onChange={(name) => update({ name })}
+                    />
+                    <Field
+                      label="Price in minor units"
+                      required
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={e.price}
+                      onChange={(v) => update({ price: Number(v) })}
+                    />
+                  </div>
+                  <Check
+                    value={e.available}
+                    onChange={(available) => update({ available })}
+                  >
+                    Edition available
+                  </Check>
+                  <TagField
+                    label="Edition compatibility"
+                    value={e.compatibility}
+                    onChange={(compatibility) => update({ compatibility })}
+                  />
+                  <TagField
+                    label="Included file names or formats"
+                    value={e.files}
+                    onChange={(files) => update({ files })}
+                  />
+                  <fieldset>
+                    <legend>Allowed licenses</legend>
+                    {form.licenses.map((l) => (
+                      <Check
+                        key={l.id}
+                        value={e.licenseIds.includes(l.id)}
+                        onChange={(checked) =>
+                          update({
+                            licenseIds: checked
+                              ? [...e.licenseIds, l.id]
+                              : e.licenseIds.filter((k) => k !== l.id),
+                          })
+                        }
+                      >
+                        {l.name || "Unnamed license"}
+                      </Check>
+                    ))}
+                  </fieldset>
+                </>
+              )}
+            />
+          </section>
+          <section className="panel stack">
+            <h2>Compatibility & specifications</h2>
+            {tags("platforms", "Platforms")}
+            {tags("software", "Supported software")}
+            {tags("compatibility", "Compatibility")}
+            {tags("fileFormats", "File formats")}
+            <Repeater
+              title="Specifications"
+              value={form.technicalSpecifications}
+              onChange={(v) => change("technicalSpecifications", v)}
+              blank={{ name: "", value: "" }}
+              render={(s, update) => (
+                <div className="two">
+                  <Field
+                    label="Attribute"
+                    required
+                    value={s.name}
+                    onChange={(name) => update({ name })}
+                  />
+                  <Field
+                    label="Value"
+                    required
+                    value={s.value}
+                    onChange={(value) => update({ value })}
+                  />
+                </div>
+              )}
+            />
+            {field("installationGuide", "Installation instructions", {
+              area: true,
+            })}
+            {field("changelog", "Changelog", { area: true })}
+            <h2>Related products</h2>
+            <OrderedProducts
+              products={data.products.filter((p) => p.id !== id)}
+              value={form.relatedIds}
+              onChange={(v) => change("relatedIds", v)}
+            />
+          </section>
+          <Notice error>{error}</Notice>
+          <div className="row">
+            <button className="button" disabled={busy}>
+              {busy ? "Saving…" : "Save asset"}
+            </button>
+            <Link to="/admin/products">Cancel</Link>
+          </div>
+        </form>
+      )}
+    </>
+  );
 }
-
-function AdminUsers() {
-  const [users, setUsers] = useState([]); const [search, setSearch] = useState(''); const [error, setError] = useState('');
-  useEffect(() => { let cancelled = false; getUsers().then((nextUsers) => { if (!cancelled) setUsers(nextUsers); }).catch((loadError) => { if (!cancelled) setError(loadError.message); }); return () => { cancelled = true; }; }, []);
-  const shown = useMemo(() => users.filter((user) => `${user.fullName || ''} ${user.email || ''}`.toLowerCase().includes(search.toLowerCase())), [users, search]);
-  return <div><AdminHeading eyebrow="PEOPLE" title="Users" /><ErrorMessage>{error}</ErrorMessage><div className="toolbar admin-toolbar"><input aria-label="Search users" placeholder="Search customers..." value={search} onChange={(event) => setSearch(event.target.value)} /></div><section className="admin-panel admin-table"><div className="admin-table-head"><span>User</span><span>Email</span><span>Role</span><span>Created</span><span>UID</span></div>{shown.map((user) => <div className="admin-table-row" key={user.id}><span><strong>{user.fullName || 'Unnamed user'}</strong></span><span>{user.email || 'Not available'}</span><span className="status">{user.role || 'customer'}</span><span>{dateValue(user.createdAt)}</span><span title={user.id}>{safeText(user.id).slice(0, 10)}...</span></div>)}{!shown.length && <p>No users match the search.</p>}</section></div>;
+function Taxonomy({ data, table, reload }) {
+  const groups = table === "collections",
+    blank = groups
+      ? {
+          name: "",
+          description: "",
+          cover: "",
+          featured: false,
+          productIds: [],
+        }
+      : { name: "", icon: "Box", artwork: "", position: 0 };
+  const [form, set] = useState(blank),
+    [key, select] = useState(""),
+    [error, fail] = useState(""),
+    [message, success] = useState(""),
+    [busy, working] = useState(false);
+  const change = (k, v) => set((f) => ({ ...f, [k]: v }));
+  async function submit(e) {
+    e.preventDefault();
+    fail("");
+    working(true);
+    try {
+      await api("/admin/" + table + "/" + (key || uid()), "PUT", form);
+      set(blank);
+      select("");
+      success("Saved.");
+      reload();
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      working(false);
+    }
+  }
+  return (
+    <>
+      <Heading title={groups ? "Collections." : "Categories."} />
+      <div className="admin-columns">
+        <div className="panel">
+          {data[table].map((c) => (
+            <button
+              className="admin-row"
+              key={c.id}
+              onClick={() => {
+                set(c);
+                select(c.id);
+                success("");
+              }}
+            >
+              {c.name}
+              <span>Edit →</span>
+            </button>
+          ))}
+          {!groups && (
+            <>
+              <p>Start with a category</p>
+              <div className="stack">
+                {commonCategories.map(([id, name, icon]) => (
+                  <button
+                    className="text-link"
+                    key={id}
+                    onClick={() => {
+                      set({ ...blank, name, icon });
+                      select("");
+                    }}
+                  >
+                    {name} +
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        <form className="panel stack" onSubmit={submit}>
+          <h2>
+            {key ? "Edit" : "Create"} {groups ? "collection" : "category"}
+          </h2>
+          <Field
+            label="Name"
+            required
+            value={form.name}
+            onChange={(v) => change("name", v)}
+          />
+          {groups ? (
+            <>
+              <Field
+                label="Description"
+                area
+                value={form.description}
+                onChange={(v) => change("description", v)}
+              />
+              <Check
+                value={form.featured}
+                onChange={(v) => change("featured", v)}
+              >
+                Featured collection
+              </Check>
+              <OrderedProducts
+                products={data.products}
+                value={form.productIds}
+                onChange={(v) => change("productIds", v)}
+              />
+            </>
+          ) : (
+            <>
+              <Field
+                label="Icon"
+                choices={commonCategories.map((c) => c[2])}
+                value={form.icon}
+                onChange={(v) => change("icon", v)}
+              />
+              <Field
+                label="Display order"
+                type="number"
+                min="0"
+                max="9999"
+                value={form.position}
+                onChange={(v) => change("position", Number(v))}
+              />
+            </>
+          )}
+          <Upload
+            images
+            onUpload={(m) => change(groups ? "cover" : "artwork", m.url)}
+          />
+          {(form.cover || form.artwork) && (
+            <Art
+              src={form.cover || form.artwork}
+              alt="Current artwork"
+              sizes="400px"
+            />
+          )}
+          <Notice error>{error}</Notice>
+          <Notice>{message}</Notice>
+          <button disabled={busy} className="button">
+            Save {groups ? "collection" : "category"}
+          </button>
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => {
+              set(blank);
+              select("");
+            }}
+          >
+            Create another
+          </button>
+        </form>
+      </div>
+    </>
+  );
 }
-
+function Settings({ data, reload }) {
+  const [form, set] = useState({ ...defaults, ...data.settings }),
+    [error, fail] = useState(""),
+    [message, success] = useState(""),
+    [busy, working] = useState(false);
+  const change = (k, v) => set((f) => ({ ...f, [k]: v })),
+    field = (k, label, props = {}) => (
+      <Field
+        label={label}
+        value={form[k]}
+        onChange={(v) => change(k, v)}
+        {...props}
+      />
+    );
+  return (
+    <>
+      <Heading title="Store settings." />
+      <form
+        className="admin-form stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          working(true);
+          fail("");
+          success("");
+          try {
+            await api("/admin/storeSettings/public", "PUT", form);
+            success("Store settings saved.");
+            reload();
+          } catch (e) {
+            fail(e.message);
+          } finally {
+            working(false);
+          }
+        }}
+      >
+        <section className="panel stack">
+          <h2>Brand & contact</h2>
+          {field("name", "Store name", { required: true })}
+          {field("currency", "Default currency", { choices: currencies })}
+          <Upload images onUpload={(m) => change("logo", m.url)} />
+          {form.logo && (
+            <>
+              <Art src={form.logo} alt="Logo" sizes="100px" />
+              <button type="button" onClick={() => change("logo", "")}>
+                Use NAUTH mark
+              </button>
+            </>
+          )}
+          {field("contactEmail", "Contact email", { type: "email" })}
+          {field("support", "Support information", { area: true })}
+          {field("about", "About the creator", { area: true })}
+          <Repeater
+            title="Social links"
+            value={form.socials}
+            onChange={(v) => change("socials", v)}
+            blank={{ name: "", url: "" }}
+            render={(l, update) => (
+              <>
+                <Field
+                  label="Platform name"
+                  required
+                  value={l.name}
+                  onChange={(name) => update({ name })}
+                />
+                <Field
+                  label="HTTPS URL"
+                  type="url"
+                  required
+                  value={l.url}
+                  onChange={(url) => update({ url })}
+                />
+              </>
+            )}
+          />
+        </section>
+        <section className="panel stack">
+          <h2>Landing page</h2>
+          {field("heroId", "Hero product", {
+            choices: [
+              ["", "Automatic selection"],
+              ...data.products
+                .filter((p) => p.status === "published")
+                .map((p) => [p.id, p.title]),
+            ],
+          })}
+          {field("heroCopy", "Hero description override", {
+            area: true,
+            maxLength: 260,
+          })}
+          <h3>Featured products</h3>
+          <OrderedProducts
+            products={data.products}
+            value={form.featuredIds}
+            onChange={(v) => change("featuredIds", v)}
+          />
+          <fieldset>
+            <legend>Featured collections</legend>
+            {data.collections.map((c) => (
+              <Check
+                key={c.id}
+                value={form.collectionIds.includes(c.id)}
+                onChange={(checked) =>
+                  change(
+                    "collectionIds",
+                    checked
+                      ? [...form.collectionIds, c.id]
+                      : form.collectionIds.filter((k) => k !== c.id),
+                  )
+                }
+              >
+                {c.name}
+              </Check>
+            ))}
+          </fieldset>
+        </section>
+        <section className="panel stack">
+          <Repeater
+            title="FAQ"
+            value={form.faq}
+            onChange={(v) => change("faq", v)}
+            blank={{ question: "", answer: "" }}
+            render={(q, update) => (
+              <>
+                <Field
+                  label="Question"
+                  required
+                  value={q.question}
+                  onChange={(question) => update({ question })}
+                />
+                <Field
+                  label="Answer"
+                  area
+                  required
+                  value={q.answer}
+                  onChange={(answer) => update({ answer })}
+                />
+              </>
+            )}
+          />
+        </section>
+        <section className="panel stack">
+          <h2>Commercial policies</h2>
+          <p>
+            Publish your own reviewed policies. Ordering requires contact
+            details, terms and a license policy.
+          </p>
+          {Object.entries({
+            terms: "Terms of Service",
+            privacy: "Privacy Policy",
+            license: "License Policy",
+            refund: "Refund Policy",
+          }).map(([key, label]) => (
+            <Field
+              key={key}
+              label={label}
+              area
+              value={form.policies[key]}
+              onChange={(v) =>
+                change("policies", { ...form.policies, [key]: v })
+              }
+            />
+          ))}
+        </section>
+        <Notice error>{error}</Notice>
+        <Notice>{message}</Notice>
+        <button className="button" disabled={busy}>
+          Save store settings
+        </button>
+      </form>
+    </>
+  );
+}
+function Orders() {
+  const resource = useResource("/admin/orders"),
+    [q, set] = useState(""),
+    [status, filter] = useState("");
+  return (
+    <>
+      <Heading title="Order requests." />
+      <div className="two">
+        <Field label="Search orders" value={q} onChange={set} />
+        <Field
+          label="Status"
+          value={status}
+          onChange={filter}
+          choices={[["", "All statuses"], ...statuses.map((s) => [s, s])]}
+        />
+      </div>
+      <Wait resource={resource}>
+        {(list) => (
+          <>
+            {list
+              .filter(
+                (o) =>
+                  (!status || o.status === status) &&
+                  [o.id, o.customerName, o.email]
+                    .join(" ")
+                    .toLowerCase()
+                    .includes(q.toLowerCase()),
+              )
+              .map((o) => (
+                <Link
+                  className="order-row"
+                  key={o.id}
+                  to={"/admin/orders/" + o.id}
+                >
+                  <strong>{o.id}</strong>
+                  <span>
+                    {o.customerName}
+                    <small>{o.email}</small>
+                  </span>
+                  <span className="status">{o.status}</span>
+                  <strong>{money(o.total, o.currency)}</strong>
+                </Link>
+              ))}
+            {!list.length && <p className="quiet">No requests yet.</p>}
+          </>
+        )}
+      </Wait>
+    </>
+  );
+}
+function OrderEdit({ o, reload }) {
+  const [form, set] = useState({
+      status: o.status,
+      customerNote: o.customerNote || "",
+      internalNote: o.internalNote || "",
+    }),
+    [error, fail] = useState(""),
+    [message, success] = useState(""),
+    [busy, working] = useState(false);
+  return (
+    <>
+      <OrderBody o={o} />
+      <div className="panel">
+        <h2>Customer contact</h2>
+        <p>
+          {o.customerName} / {o.email}
+          {o.discord ? " / " + o.discord : ""}
+        </p>
+        <p className="preserve">{o.notes}</p>
+      </div>
+      <form
+        className="panel stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          working(true);
+          fail("");
+          try {
+            await api("/admin/orders/" + o.id, "PUT", form);
+            success("Order updated.");
+            reload();
+          } catch (e) {
+            fail(e.message);
+          } finally {
+            working(false);
+          }
+        }}
+      >
+        <Field
+          label="Order status"
+          value={form.status}
+          choices={[o.status, ...transitions[o.status]]}
+          onChange={(status) => set((f) => ({ ...f, status }))}
+        />
+        <Field
+          label="Customer-visible fulfillment note"
+          area
+          maxLength={4000}
+          value={form.customerNote}
+          onChange={(customerNote) => set((f) => ({ ...f, customerNote }))}
+        />
+        <Field
+          label="Internal note — only administrators can view"
+          area
+          maxLength={8000}
+          value={form.internalNote}
+          onChange={(internalNote) => set((f) => ({ ...f, internalNote }))}
+        />
+        <Notice error>{error}</Notice>
+        <Notice>{message}</Notice>
+        <button disabled={busy} className="button">
+          Update order
+        </button>
+      </form>
+    </>
+  );
+}
+function OrderRoute() {
+  const { id } = useParams(),
+    resource = useResource("/admin/orders/" + id);
+  return (
+    <Wait resource={resource}>
+      {(o) => <OrderEdit o={o} reload={resource.retry} />}
+    </Wait>
+  );
+}
+function Users() {
+  const resource = useResource("/admin/users"),
+    [q, set] = useState("");
+  return (
+    <>
+      <Heading title="Customers." />
+      <Field label="Search customers" value={q} onChange={set} />
+      <Wait resource={resource}>
+        {(list) => (
+          <>
+            {list
+              .filter((u) =>
+                [u.fullName, u.email]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(q.toLowerCase()),
+              )
+              .map((u) => (
+                <div className="order-row" key={u.id}>
+                  <strong>{u.fullName}</strong>
+                  <span>{u.email}</span>
+                  <span>{u.role}</span>
+                  <small>{dateText(u.createdAt)}</small>
+                </div>
+              ))}
+          </>
+        )}
+      </Wait>
+    </>
+  );
+}
+function Managed({ page }) {
+  const resource = useResource("/admin/catalog");
+  return (
+    <Wait resource={resource}>
+      {(data) =>
+        page === "product" ? (
+          <ProductForm
+            key={data.products.map((p) => p.revision).join("")}
+            data={data}
+          />
+        ) : page === "settings" ? (
+          <Settings data={data} reload={resource.retry} />
+        ) : (
+          <Taxonomy
+            key={page}
+            table={page}
+            data={data}
+            reload={resource.retry}
+          />
+        )
+      }
+    </Wait>
+  );
+}
 export default function AdminFlow() {
-  return <AdminRoute />;
+  return (
+    <div className="wrap admin-shell">
+      <aside className="admin-sidebar">
+        <p className="eyebrow">NAUTH / STUDIO</p>
+        <nav aria-label="Administration">
+          {[
+            ["", "Overview"],
+            ["products", "Assets"],
+            ["categories", "Categories"],
+            ["collections", "Collections"],
+            ["orders", "Orders"],
+            ["users", "Customers"],
+            ["settings", "Settings"],
+          ].map(([p, label]) => (
+            <NavLink end to={"/admin" + (p ? "/" + p : "")} key={p}>
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
+      <div className="admin-content">
+        <Routes>
+          <Route index element={<Dashboard />} />
+          <Route path="products" element={<Products />} />
+          <Route path="products/new" element={<Managed page="product" />} />
+          <Route
+            path="products/:id/edit"
+            element={<Managed page="product" />}
+          />
+          {["categories", "collections", "settings"].map((page) => (
+            <Route path={page} key={page} element={<Managed page={page} />} />
+          ))}
+          <Route path="orders" element={<Orders />} />
+          <Route path="orders/:id" element={<OrderRoute />} />
+          <Route path="users" element={<Users />} />
+          <Route path="*" element={<p>Admin page not found.</p>} />
+        </Routes>
+      </div>
+    </div>
+  );
 }

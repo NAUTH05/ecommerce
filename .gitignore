@@ -1,4 +1,10 @@
 node_modules/
+data/previews/
+# Machine-specific product import manifests, upload caches and database snapshots.
+output/product-import/catalog.json
+output/product-import/media-cache.json
+output/product-import/import-result.json
+output/product-import/verification.json
 dist/
 .playwright-cli/
 .env
@@ -13,3 +19,6 @@ firebase-adminsdk*.json
 *.key
 *.log
 .firebase/
+tests/.dist/
+*-debug.log
+*-debug.*.log

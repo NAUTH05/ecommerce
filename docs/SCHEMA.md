@@ -1,0 +1,40 @@
+# Firestore schema and trust boundaries
+
+The HTTP backend uses the Admin SDK. Customers authenticate with Firebase ID tokens, which are verified for expiration, revocation and disabled accounts. The existing users/{uid}.role field controls administrative access. Only trusted server operations can change roles. All browser database writes are denied by rules. Public catalog responses project an allowlisted schema and exclude drafts and archived records.
+
+## Main collections
+
+| Collection | Content |
+| --- | --- |
+| users/{uid} | uid, email, fullName, discord, customer/admin role, timestamps. Legacy fields are preserved where already present. |
+| products/{id} | kind digital, title, unique slug, descriptions, categoryId, tags, thumbnail, mediaGallery, status, available, featured, currency, derived basePrice, editions, licenses, version, platforms, software, compatibility, fileFormats, specifications, installationGuide, changelog, relatedIds, revision, timestamps. |
+| categories/{id} | kind digital, name, icon, artwork, display position, revision and timestamps. |
+| collections/{id} | kind digital, name, cover, description, ordered productIds, featured, revision and timestamps. collectionIds on public products are derived from these records. |
+| storeSettings/public | kind digital, name, currency, logo, heroId, heroCopy, featuredIds, collectionIds, social links, contactEmail, support, about, FAQ, policy content, revision and timestamps. |
+| carts/{uid} | items array with productId, editionId and licenseId, updatedAt. Maximum 20 distinct selections. Old items subcollections remain separate. |
+| orders/{reference} | kind digital, userId, customerName, verified account email, discord, notes, trusted item snapshots, integer total, currency, status, customerNote, termsRevision, agreedAt, timestamps. |
+| orderNotes/{reference} | Internal admin note and timestamp. Never returned to customer endpoints. |
+| policyVersions/{revision} | Immutable policy snapshot and timestamp recorded whenever settings are saved. |
+| orderRequests/{digest} | Per-user retry key digest, request digest and resulting order reference. Server-only. |
+| orderLimits/{uid} | Rolling timestamps for five accepted requests per ten minutes. Server-only. |
+| _migrationBackups/{key} | Original legacy document, migration state and guarded rollback metadata. Server-only. |
+
+## Products and money
+
+Each edition has a stable id, name, integer price, available flag, compatibility, included file labels and allowed licenseIds. Each license has an id, name, integer extraPrice and restrictions. The final selection price is edition.price plus license.extraPrice. basePrice is computed on the server from available edition/license combinations, falling back to configured combinations for an unavailable listing.
+
+Amounts use integer minor units. The shared Intl currency metadata handles zero-decimal currencies such as JPY and VND. Currency is constrained to the supported selector list. An order cannot mix currencies. Distinct editions and licenses of the same product have separate bag identities. Each digital selection appears once. There are no quantities or inventory operations.
+
+A published asset needs a category, summary, description, at least one edition with an allowed license and a gallery image selected as the thumbnail. Its public media paths refer to managed uploads. Descriptions and notes are plain text escaped by React, with line breaks preserved. HTML input never becomes executable markup.
+
+## Order transaction
+
+A verified account submits current product revisions and expected selection prices for explicit change detection. Node rereads every product, edition and license, validates availability and currency, and creates immutable item snapshots from Firestore. Totals supplied by the browser are never used. A changed listing or settings revision returns HTTP 409 for the customer to review.
+
+The same transaction checks persistent rate limits and the retry key, writes the order and clears only submitted selections from the bag. A successful retry returns the original reference even if products later change. Reusing a key with different content returns HTTP 409. UUID-based references have an N- prefix and 20 hexadecimal characters. Status transitions follow Pending → Confirmed → Processing → Fulfilled. Active requests can be cancelled. Terminal states cannot be reopened through this UI.
+
+Customers can read only their own digital orders. Legacy orders remain untouched and outside new catalog, history and dashboard queries. Admin order lists omit internal notes and customer full detail until a detail view is requested. Order notes are separate documents so direct SDK reads cannot disclose them.
+
+## Storage
+
+Only trusted admin uploads can create preview files. Images are decoded, resized and reencoded as WebP at up to 640, 1280 and 2240 pixels. SVG uploads are excluded. Videos are checked for MP4/WebM signatures. Model previews accept self-contained GLB/GLTF 2 files with embedded resources. Draco, Meshopt and Basis decoder-dependent compression is rejected. The viewer initializes only after a user explicitly loads it. Public media paths use UUID file names and immutable caching. Images resolve directly to the public Storage preview endpoint. File formats listed in product editions describe deliverables. They are never private download URLs.

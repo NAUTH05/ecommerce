@@ -1,0 +1,7 @@
+rules_version = '2';
+service firebase.storage {
+ match /b/{bucket}/o {
+  match /previews/{name} {allow get: if name.matches('[a-z0-9-]+[.](webp|mp4|webm|glb|gltf)');}
+  match /{allPaths=**} {allow read, write: if false;}
+ }
+}

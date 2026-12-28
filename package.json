@@ -1,30 +1,52 @@
 {
-  "name": "manual-test-online-store",
+  "name": "nauth-digital-store",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node server/index.js --dev",
+    "start": "node server/index.js",
+    "test": "node --test tests/unit.test.js",
+    "test:integration": "firebase emulators:exec --only auth,firestore,storage --project demo-nauth \"node tests/run.js\"",
+    "migrate": "node scripts/migrate.js",
     "build": "npm run env:check && vite build",
-    "preview": "vite preview",
+    "preview": "node server/index.js",
     "env:check": "node scripts/validateEnv.js",
     "env:check:admin": "node scripts/validateEnv.js --admin",
-    "seed": "node scripts/seedFirebase.js",
-    "firebase:seed": "node scripts/seedFirebase.js",
     "firebase:admin": "node scripts/setupAdmin.js",
-    "firebase:reset-test-data": "node scripts/resetTestData.js --confirm",
-    "firebase:deploy": "npx firebase-tools deploy --only firestore:rules,firestore:indexes"
+    "format": "prettier --write src server shared scripts tests --ignore-path .gitignore",
+    "format:check": "prettier --check src server shared scripts tests --ignore-path .gitignore",
+    "artwork": "node scripts/artwork.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/space-grotesk": "^6.0.1",
+    "@google/model-viewer": "^4.4.0",
+    "compression": "^1.8.2",
     "dotenv": "^16.4.5",
-    "firebase": "^10.12.2",
-    "firebase-admin": "^13.5.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "helmet": "^9.0.0",
+    "lucide-react": "^1.96.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.24.1"
+    "react-router-dom": "^7.18.8",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.3.4"
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "firebase-tools": "^16.0.1",
+    "lighthouse": "^13.9.1",
+    "playwright": "^1.59.1",
+    "prettier": "^3.10.3",
+    "three": "^0.183.2",
+    "vite": "^7.3.8"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

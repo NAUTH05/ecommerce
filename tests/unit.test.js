@@ -1,0 +1,504 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import { upload, media } from "../server/media.js";
+import {
+  snapshot,
+  canView,
+  canManage,
+  canChange,
+  product,
+  orderInput,
+} from "../server/domain.js";
+import { lineKey, defaults, money } from "../shared/store.js";
+import { renderPage } from "../server/seo.js";
+import { previewUrl, imageSources } from "../shared/media.js";
+import { catalogService } from "../server/catalog.js";
+import { api, errors } from "../server/api.js";
+import { authErrorMessage } from "../src/services/authErrors.js";
+const p = {
+  kind: "digital",
+  status: "published",
+  available: true,
+  title: "Asset",
+  revision: "v1",
+  currency: "USD",
+  version: "1",
+  thumbnail: "",
+  editions: [
+    {
+      id: "original",
+      name: "Original",
+      available: true,
+      price: 1200,
+      licenseIds: ["personal"],
+    },
+  ],
+  licenses: [
+    {
+      id: "personal",
+      name: "Personal",
+      extraPrice: 300,
+      restrictions: "No resale",
+    },
+  ],
+};
+const line = {
+  productId: "p",
+  editionId: "original",
+  licenseId: "personal",
+  expectedPrice: 1500,
+  revision: "v1",
+  currency: "USD",
+};
+const quote = (items = [line], doc = p) =>
+  snapshot(items, new Map([["p", doc]]));
+test("local previews are processed and served through the restricted media namespace", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "nauth-previews-"));
+  const previous = {
+    mode: process.env.MEDIA_STORAGE,
+    directory: process.env.MEDIA_DIRECTORY,
+  };
+  process.env.MEDIA_STORAGE = "local";
+  process.env.MEDIA_DIRECTORY = directory;
+  t.after(async () => {
+    for (const [key, value] of [
+      ["MEDIA_STORAGE", previous.mode],
+      ["MEDIA_DIRECTORY", previous.directory],
+    ]) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  const body = await sharp({
+    create: { width: 800, height: 600, channels: 3, background: "#345678" },
+  })
+    .png()
+    .toBuffer();
+  const preview = await upload(null, { body, get: () => "image/png" });
+  assert.equal(preview.type, "image");
+  assert.match(preview.url, /^\/media\/[a-f0-9-]{36}\.webp$/);
+  assert.equal((await readdir(directory)).length, 3);
+  await assert.rejects(
+    upload(null, {
+      body: Buffer.from("invalid image data repeated"),
+      get: () => "image/png",
+    }),
+  );
+  await writeFile(path.join(directory, "private.blend"), "private asset");
+  const app = express();
+  app.get("/media/:name", media);
+  app.use(errors);
+  const server = await new Promise((resolve) => {
+    const running = app.listen(0, "127.0.0.1", () => resolve(running));
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(origin + preview.url);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /image\/webp/);
+  assert.match(response.headers.get("cache-control"), /immutable/);
+  assert.equal(
+    (await sharp(Buffer.from(await response.arrayBuffer())).metadata()).width,
+    800,
+  );
+  assert.equal(
+    (await fetch(origin + preview.url.replace(".webp", "-640.webp"))).status,
+    200,
+  );
+  assert.equal(
+    (await fetch(origin + "/media/00000000-0000-0000-0000-000000000000.webp"))
+      .status,
+    404,
+  );
+  assert.equal((await fetch(origin + "/media/private.blend")).status, 404);
+  assert.equal((await fetch(origin + "/media/%2e%2e%2f.env")).status, 404);
+});
+test("authentication failures explain registration rejections without raw provider details", () => {
+  for (const [code, expected] of [
+    ["auth/email-already-in-use", /already uses this email/],
+    ["auth/weak-password", /stronger password/],
+    ["auth/password-does-not-meet-requirements", /password policy/],
+    ["auth/operation-not-allowed", /disabled in Firebase/],
+    ["auth/admin-restricted-operation", /registration is restricted/],
+    ["auth/too-many-requests", /Wait a few minutes/],
+    ["auth/network-request-failed", /Check your connection/],
+    ["auth/invalid-credential", /Unable to sign in/],
+    ["auth/internal-error", /auth\/internal-error/],
+  ]) {
+    const result = authErrorMessage({
+      code,
+      message: "private-provider-detail",
+    });
+    assert.match(result, expected);
+    assert.ok(!result.includes("private-provider-detail"));
+  }
+  assert.equal(
+    authErrorMessage(new Error("Passwords do not match.")),
+    "Passwords do not match.",
+  );
+});
+test("trusted price and license snapshots", () => {
+  const result = quote();
+  assert.equal(result.total, 1500);
+  assert.equal(result.items[0].title, "Asset");
+  assert.equal(result.items[0].restrictions, "No resale");
+  assert.equal(money(1500, "USD"), "$15.00");
+});
+test("rejects tampered price, currency, revision and selections", () => {
+  for (const edit of [
+    { expectedPrice: 1 },
+    { currency: "EUR" },
+    { revision: "old" },
+    { editionId: "missing" },
+    { licenseId: "commercial" },
+  ])
+    assert.throws(() => quote([{ ...line, ...edit }]));
+});
+test("rejects drafts, archived and unavailable editions", () => {
+  for (const edit of [
+    { status: "draft" },
+    { status: "archived" },
+    { available: false },
+    { editions: [{ ...p.editions[0], available: false }] },
+  ])
+    assert.throws(() => quote([line], { ...p, ...edit }));
+});
+test("rejects duplicate selections and currencies", () => {
+  assert.throws(() => quote([line, line]));
+  assert.throws(() =>
+    snapshot(
+      [line, { ...line, productId: "q", currency: "EUR" }],
+      new Map([
+        ["p", p],
+        ["q", { ...p, currency: "EUR" }],
+      ]),
+    ),
+  );
+});
+test("bag identity includes edition and license", () => {
+  assert.notEqual(lineKey(line), lineKey({ ...line, editionId: "lite" }));
+  assert.notEqual(lineKey(line), lineKey({ ...line, licenseId: "commercial" }));
+});
+test("responsive preview URLs use the public preview namespace", () => {
+  const config = {
+    bucket: "demo-nauth.appspot.com",
+    emulator: "127.0.0.1:9292",
+  };
+  const path = "/media/00000000-0000-0000-0000-000000000000.webp";
+  assert.ok(
+    previewUrl(path, config).includes(
+      "/o/previews%2F00000000-0000-0000-0000-000000000000.webp?alt=media",
+    ),
+  );
+  assert.ok(imageSources(path, config).includes("-640.webp?alt=media 640w"));
+  assert.equal(previewUrl("/studio.webp", config), "/studio.webp");
+});
+test("order ownership and admin permissions", () => {
+  assert.equal(canView({ kind: "digital", userId: "a" }, "a"), true);
+  assert.equal(canView({ kind: "digital", userId: "a" }, "b"), false);
+  assert.equal(canView({ userId: "a" }, "a"), false);
+  assert.equal(canManage({ role: "customer" }), false);
+  assert.equal(canManage({ role: "admin" }), true);
+});
+test("fulfillment transitions cannot skip or reopen terminal states", () => {
+  assert.equal(canChange("Pending", "Confirmed"), true);
+  assert.equal(canChange("Pending", "Fulfilled"), false);
+  assert.equal(canChange("Fulfilled", "Pending"), false);
+  assert.equal(canChange("Processing", "Cancelled"), true);
+});
+test("prices must be integer minor units and publishing requires artwork", () => {
+  const draft = {
+    ...p,
+    status: "draft",
+    slug: "asset",
+    shortDescription: "An asset",
+    description: "An original digital asset",
+    categoryId: "models",
+    tags: [],
+    mediaGallery: [],
+    featured: false,
+    platforms: [],
+    software: [],
+    compatibility: [],
+    fileFormats: [],
+    technicalSpecifications: [],
+    installationGuide: "",
+    changelog: "",
+    relatedIds: [],
+    editions: [{ ...p.editions[0], compatibility: [], files: [] }],
+  };
+  assert.equal(product.parse(draft).basePrice, 1500);
+  assert.throws(() =>
+    product.parse({
+      ...draft,
+      editions: [{ ...draft.editions[0], price: 1.23 }],
+    }),
+  );
+  assert.throws(() =>
+    product.parse({
+      ...draft,
+      licenses: [{ ...draft.licenses[0], extraPrice: 0.5 }],
+    }),
+  );
+  assert.throws(() => product.parse({ ...draft, status: "published" }));
+  const artwork = "/media/00000000-0000-0000-0000-000000000000.webp";
+  assert.equal(
+    product.parse({
+      ...draft,
+      status: "published",
+      thumbnail: artwork,
+      mediaGallery: [{ type: "image", url: artwork }],
+    }).status,
+    "published",
+  );
+  assert.equal(
+    orderInput.safeParse({ items: [], agreed: false }).success,
+    false,
+  );
+});
+test("metadata is HTML escaped and bootstrap JSON survives injection strings", () => {
+  const data = {
+    products: [],
+    categories: [],
+    collections: [],
+    settings: { ...defaults, name: "</script><img src=x>" },
+  };
+  const result = renderPage(
+    "<title>NAUTH</title>",
+    "https://example.org",
+    "/",
+    data,
+  );
+  assert.equal(result.status, 200);
+  assert.ok(result.html.includes("&lt;/script&gt;"));
+  const embedded = result.html
+    .split('id="catalog" type="application/json">')[1]
+    .split("</script>")[0];
+  assert.deepEqual(JSON.parse(embedded), data);
+  assert.ok(!embedded.includes("</script>"));
+});
+
+// The emulator accepts compound queries without deployed indexes. This database
+// double rejects ordered queries so local startup cannot regain that dependency.
+function automaticIndexesOnly(data = {}) {
+  const doc = (id, value) => ({
+    id,
+    exists: value !== undefined,
+    data: () => (value === undefined ? undefined : { ...value }),
+    get: (key) => value?.[key],
+  });
+  function query(table, filters = [], fields) {
+    return {
+      where(key, op, value) {
+        assert.equal(op, "==");
+        return query(table, [...filters, [key, value]], fields);
+      },
+      orderBy() {
+        throw Object.assign(new Error("The query requires an index."), {
+          code: 9,
+        });
+      },
+      select(...keys) {
+        return query(table, filters, keys);
+      },
+      async get() {
+        return {
+          docs: Object.entries(data[table] || {})
+            .filter(([, value]) => filters.every(([k, v]) => value[k] === v))
+            .map(([key, value]) =>
+              doc(
+                key,
+                fields
+                  ? Object.fromEntries(
+                      fields
+                        .filter((k) => k in value)
+                        .map((k) => [k, value[k]]),
+                    )
+                  : value,
+              ),
+            ),
+        };
+      },
+    };
+  }
+  return {
+    collection: (table) => query(table),
+    doc(path) {
+      const [table, key] = path.split("/");
+      return { get: async () => doc(key, data[table]?.[key]) };
+    },
+  };
+}
+
+test("empty catalog loads with automatic indexes only", async () => {
+  const result = await catalogService(automaticIndexesOnly()).get();
+  assert.deepEqual(result.products, []);
+  assert.deepEqual(result.categories, []);
+  assert.deepEqual(result.collections, []);
+  assert.equal(result.settings.name, "NAUTH");
+});
+
+test("catalog sorts results and hides unpublished records without composite indexes", async () => {
+  const artwork = "/media/00000000-0000-0000-0000-000000000000.webp";
+  const asset = {
+    ...p,
+    slug: "asset",
+    shortDescription: "An asset",
+    description: "An original digital asset",
+    categoryId: "models",
+    tags: [],
+    thumbnail: artwork,
+    mediaGallery: [{ type: "image", url: artwork }],
+    featured: false,
+    platforms: [],
+    software: [],
+    compatibility: [],
+    fileFormats: [],
+    technicalSpecifications: [],
+    installationGuide: "",
+    changelog: "",
+    relatedIds: ["old", "draft"],
+    editions: [{ ...p.editions[0], compatibility: [], files: [] }],
+  };
+  const timestamp = (value) => ({ toDate: () => new Date(value) });
+  const category = (position) => ({
+    kind: "digital",
+    name: "Models",
+    icon: "Box",
+    artwork: "",
+    position,
+  });
+  const service = catalogService(
+    automaticIndexesOnly({
+      products: {
+        old: { ...asset, publishedAt: timestamp("2026-01-01") },
+        draft: { ...asset, status: "draft", publishedAt: null },
+        new: { ...asset, publishedAt: timestamp("2026-12-01") },
+        archived: { ...asset, status: "archived" },
+        legacy: { name: "Historical product" },
+      },
+      categories: {
+        later: category(9),
+        first: category(0),
+        legacy: { name: "Old" },
+      },
+      collections: {
+        group: {
+          kind: "digital",
+          name: "Group",
+          description: "",
+          cover: "",
+          featured: true,
+          productIds: ["new", "draft"],
+        },
+      },
+      storeSettings: {
+        public: { ...defaults, heroId: "draft", featuredIds: ["draft", "new"] },
+      },
+    }),
+  );
+  const result = await service.get();
+  assert.deepEqual(
+    result.products.map((item) => item.id),
+    ["new", "old"],
+  );
+  assert.deepEqual(
+    result.categories.map((item) => item.id),
+    ["first", "later"],
+  );
+  assert.deepEqual(result.products[0].relatedIds, ["old"]);
+  assert.deepEqual(result.collections[0].productIds, ["new"]);
+  assert.deepEqual(result.settings.featuredIds, ["new"]);
+  assert.equal(result.settings.heroId, "");
+  assert.equal((await service.managed()).products.length, 4);
+});
+
+test("owned and administrative order lists sort without composite indexes", async (t) => {
+  const order = (userId, createdAt) => ({
+    kind: "digital",
+    userId,
+    createdAt,
+    customerName: "Customer",
+    email: "customer@example.test",
+    status: "Pending",
+    total: 1500,
+    currency: "USD",
+  });
+  const db = automaticIndexesOnly({
+    users: { customer: { role: "customer" }, admin: { role: "admin" } },
+    orders: {
+      old: order("customer", "2026-01-01T00:00:00.000Z"),
+      other: order("other", "2026-12-02T00:00:00.000Z"),
+      new: order("customer", "2026-12-01T00:00:00.000Z"),
+      legacy: { userId: "customer", createdAt: "2026-12-03T00:00:00.000Z" },
+    },
+  });
+  const app = express();
+  app.use(
+    "/api",
+    api({ db, auth: { verifyIdToken: async (uid) => ({ uid }) } }),
+  );
+  app.use(errors);
+  const server = await new Promise((resolve) => {
+    const running = app.listen(0, "127.0.0.1", () => resolve(running));
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const request = (path, uid) =>
+    fetch(`http://127.0.0.1:${server.address().port}/api${path}`, {
+      headers: { Authorization: "Bearer " + uid },
+    });
+  const owned = await request("/orders", "customer");
+  assert.equal(owned.status, 200);
+  assert.deepEqual(
+    (await owned.json()).map((item) => item.id),
+    ["new", "old"],
+  );
+  assert.equal((await request("/admin/orders", "customer")).status, 403);
+  const managed = await request("/admin/orders", "admin");
+  assert.equal(managed.status, 200);
+  const result = await managed.json();
+  assert.deepEqual(
+    result.map((item) => item.id),
+    ["other", "new", "old"],
+  );
+  assert.equal(result[0].userId, undefined);
+});
+
+test("missing-index diagnostics stay actionable without exposing SDK details", (t) => {
+  const logs = [];
+  t.mock.method(console, "error", (...args) => logs.push(args.join(" ")));
+  const res = {
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+  errors(
+    Object.assign(new Error("The query requires an index. private-detail"), {
+      code: 9,
+    }),
+    {},
+    res,
+  );
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.code, "FIRESTORE_INDEX_REQUIRED");
+  assert.match(logs[0], /index is missing or still building/);
+  assert.ok(!logs[0].includes("private-detail"));
+  errors(
+    Object.assign(new Error("Other precondition private-detail"), { code: 9 }),
+    {},
+    res,
+  );
+  assert.equal(res.body.code, undefined);
+  assert.ok(!logs[1].includes("private-detail"));
+});

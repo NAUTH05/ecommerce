@@ -18,10 +18,10 @@ The public API was verified to contain the supplied policy text. The VPS fronten
 | --- | --- |
 | Landing page | Managed featured hero, draggable and keyboard-controlled scroll-snap showcase, categories, releases, collections, creator introduction, five-step ordering guide and configurable FAQ. |
 | Catalog | URL-based search, categories, platform, compatibility, format, currency, free/paid and price filters. Newest, name and currency-grouped price sorting. |
-| Product pages | Responsive media gallery, fullscreen image zoom, selected video, optional explicitly loaded 3D viewer, editions, allowed licenses, current prices, technical attributes, installation, changelog and related assets. |
+| Product pages | Responsive media gallery with previous/next controls, keyboard navigation and image swipes, fullscreen image zoom, selected video, optional explicitly loaded 3D viewer, editions, allowed licenses, current prices, technical attributes, installation, changelog and related assets. |
 | Bag and accounts | Guest persistence, signed-in merging, edition/license identities, profile editing, registration, verification, reset and owned order history. |
 | Orders | Verified-email requests, authoritative prices and snapshots, retry protection, persistent submission limits, terms revisions, unique references and confirmation screens. No website payment collection. |
-| Studio administration | Database-derived dashboard, create/edit/publish/archive, draft preview, public media uploads, thumbnail selection, categories, ordered collections, customers, fulfillment and store settings. |
+| Studio administration | Database-derived dashboard, five-tab product editor with Back/Next navigation, publication checklist, direct currency inputs and price totals, draft preview, multi-file drop uploads, draggable gallery ordering, independent thumbnail selection, categories, ordered collections, customers, fulfillment and store settings. |
 | Information | Managed contact, social links, support, creator copy, branding and policy pages. Unfinished content remains explicitly unfinished. |
 | Operations | Trusted Express production server, PM2 configuration, HTTPS reverse-proxy guidance, rules, indexes, reversible archival and release documentation. |
 
@@ -44,8 +44,8 @@ Shipping, COD, physical quantities, stock mutations, sample catalog fallbacks an
 
 | Check | Result |
 | --- | --- |
-| npm test | 19 tests passed |
-| npm run test:integration | 18 grouped integration checks passed |
+| npm test | 29 tests passed |
+| npm run test:integration | 27 grouped integration checks passed |
 | npm run build | Passed using the preserved client environment configuration |
 | npm run format:check | Passed |
 | npm audit --omit=dev | Zero reported vulnerabilities |
@@ -85,36 +85,48 @@ The image component and server-rendered preload also previously sent images dire
 
 All 19 unit tests and 18 emulator integration groups passed, including browser checks for multiple uploads, partial failure, retry, unavailable storage, excess selections, displayed images and persisted galleries. Production build and formatting checks passed. A local-only public-previews.zip packages the 95 existing public preview files for a separate VPS transfer. It contains no credentials or deliverable models and remains excluded from Git.
 
-## Measured performance
-
 ### License integration verification
 
 The final licensing checks passed 26 unit tests and 24 emulator integration groups. Browser coverage verifies structured policy rendering, Personal and Commercial presets, persisted unset prices, server rejection of unpriced selections and renewed agreement after settings change. Accepted policy text and metadata remain stable after later policy edits. The setup command was exercised in the emulator for dry-run behavior, transactional installation, preserved draft contents and idempotency. A read-only follow-up against the configured creator project confirmed the installed agreement and preserved product data.
 
 Production build and formatting checks passed. The existing dynamically loaded model-viewer chunk still triggers Vite's large-chunk warning. It is unrelated to licensing and is loaded only when requested by a visitor. The integration preserves the supplied legal content and does not determine its enforceability.
 
+### Product pricing, editor phases and gallery navigation
+
+The reported Backpack listing already had a USD edition price of 1200 minor units. Its only allowed Personal License still had pricingConfigured=false. The public price calculation therefore had no configured edition/license combination. A guarded transaction set that Personal License to a configured zero surcharge, retained the existing edition amount, publication status and all other product content, and refreshed the derived price and revision. A local pre-change backup is excluded from Git. No other product, customer, account, role or order was changed. The public catalog API and a browser check both confirmed $12.00.
+
+The editor now uses Details, Media, Pricing & licenses, Specifications and Review & publish tabs. State is preserved between steps. Currency inputs accept 12 for USD $12.00 and convert exactly to 1200 minor units. No surcharge explicitly configures a zero-cost license. Per-license totals and publication checks explain missing setup. Trusted saves reject incomplete published listings while retaining read access to existing incomplete records so they can be repaired. Unused license presets can remain unpriced.
+
+The media step accepts file drops through the existing sequential upload queue, supports draggable reordering and accessible move buttons, and keeps the cover independent of gallery order. The public gallery provides previous/next controls, keyboard navigation, image dragging and touch swipes. Video and model controls retain their native interactions. Fullscreen image navigation skips non-image previews.
+
+The current rerun passed 29 unit tests and 27 integration groups, including exact currency conversion, the missing-license-price publication guard, an end-to-end USD $12 listing, preserved tab state, hidden invalid-field focus, multi-file drops, gallery reordering, cover persistence and lightbox keyboard focus. Responsive checks include the product editor at 375, 768, 1024 and 1440 pixels. Browser fixtures remained isolated in demo-nauth emulators.
+
+The live price correction is complete. The updated editor and gallery still require the coordinated frontend/backend deployment on the VPS. An attempted SSH connection to store.nauthdev.click on port 22 timed out. No VPS files, process or environment were changed.
+
+## Measured performance
+
 Lighthouse 13.9.1 ran against the production-shaped Node server and local Firebase emulators using Chrome 159, default mobile emulation, simulated mobile network conditions and four-times CPU slowdown. This is a local populated fixture catalog measurement. It does not establish a score for the public VPS or future artwork.
 
 | Category or metric | Result |
 | --- | --- |
-| Performance | 91 |
+| Performance | 94 |
 | Accessibility | 100 |
 | Best practices | 100 |
 | SEO | 100 |
 | First contentful paint | 0.8 seconds |
 | Largest contentful paint | 3.0 seconds |
-| Total blocking time | 220 milliseconds |
+| Total blocking time | 110 milliseconds |
 | Cumulative layout shift | 0.001 |
 
-The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
+The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The product-editor and gallery regression run scored 94. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
 
-The main production JavaScript chunk is approximately 218.28 kB, or 73.33 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
+The main production JavaScript chunk is approximately 218.36 kB, or 73.35 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
 
 The full measurement is available as [Lighthouse JSON](../output/lighthouse-mobile.json) and [Lighthouse HTML](../output/lighthouse-mobile.html). Repeat the audit through the real HTTPS reverse proxy after launch. Larger artwork, catalog growth, network latency and hosting configuration can change these results.
 
 ## Known limitations and launch requirements
 
-1. Six creator-supplied products remain drafts with Personal and Commercial license presets. Review the presets, configure license and edition pricing, complete any outstanding product acceptance and publish when ready. No commercial inventory was invented or published.
+1. The original import created six drafts with Personal and Commercial license presets. The creator subsequently published Modular Tactical Backpack. Its configured Personal combination now displays $12.00. Review prices, license choices and product details for each remaining listing before publishing. This correction did not publish any additional products.
 2. The supplied license agreement and contact email are configured. Terms, Privacy and Refund remain blank. Add the creator's reviewed content and support details before launch. No additional policy text was invented.
 3. Deploy the coordinated Node release, Firestore rules, Storage rules and indexes with explicit approval. Confirm HTTPS, SITE_URL, restricted Admin credentials, firewalling and the Firebase authorized domain.
 4. Verify real email verification/reset delivery, Storage CORS for optional models, administrator access and an end-to-end manual fulfillment on staging. Browser verification was performed in Chromium. Cross-browser and assistive-technology acceptance remain release checks.

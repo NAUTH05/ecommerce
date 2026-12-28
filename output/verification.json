@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-28T20:35:52.734Z",
+  "date": "2026-12-28T21:22:29.119Z",
   "project": "demo-nauth",
   "checks": [
     "browser registration, duplicate-email feedback, password reset and missing-profile recovery",
@@ -19,17 +19,20 @@
     "transactional order rate limit survives requests with new retry keys",
     "accepted license text and version survive later policy changes",
     "featured showcase supports button, keyboard and drag navigation",
+    "product previews support arrows, keyboard, image dragging and lightbox navigation",
     "image expansion, zoom and explicitly loaded 3D preview",
     "checkout requests renewed agreement after a settings revision changes",
     "admin license presets keep prices unset and Studio licensing inquiry-only",
+    "five-step product editor preserves input, flags missing license pricing and publishes a USD 12 listing",
     "admin gallery accepts multiple previews, preserves successes and retries only failed files",
     "admin gallery rejects excess selections and stops its queue on unavailable storage",
+    "admin previews accept file drops and preserve cover selection while reordering",
     "browser routes, guest bag, account history and admin editing",
     "primary routes fit 375, 768, 1024 and 1440 pixel screens"
   ],
   "screenshots": "output/playwright",
   "lighthouse": {
-    "performance": 91,
+    "performance": 94,
     "accessibility": 100,
     "best-practices": 100,
     "seo": 100

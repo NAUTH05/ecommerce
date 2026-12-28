@@ -73,7 +73,7 @@ export function ProductView({ product: p, preview = false }) {
           <h1>{p.title}</h1>
           <p className="lead">{p.shortDescription}</p>
           <p className="price">
-            {e && isLicensePriced(l)
+            {e && Number.isSafeInteger(e.price) && isLicensePriced(l)
               ? money(e.price + l.extraPrice, p.currency)
               : "Pricing not set"}
           </p>

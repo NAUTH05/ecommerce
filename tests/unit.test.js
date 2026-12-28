@@ -40,6 +40,12 @@ import {
 import { renderPage } from "../server/seo.js";
 import { previewUrl, imageSources, maxPreviewBytes } from "../shared/media.js";
 import { catalogService } from "../server/catalog.js";
+import {
+  amountInput,
+  parseAmount,
+  movePreview,
+  publicationIssues,
+} from "../shared/productEditor.js";
 import { api, errors } from "../server/api.js";
 import { authErrorMessage } from "../src/services/authErrors.js";
 const p = {
@@ -149,6 +155,79 @@ test("unset license prices cannot be offered or ordered and explicit zero remain
   assert.equal(
     isLicensePriced({ extraPrice: 0, pricingConfigured: false }),
     false,
+  );
+});
+test("currency editor converts displayed amounts into exact integer minor units", () => {
+  for (const [currency, input, expected] of [
+    ["USD", "12", 1200],
+    ["USD", "12.34", 1234],
+    ["USD", ".29", 29],
+    ["USD", "0", 0],
+    ["USD", "10000000000.00", 1_000_000_000_000],
+    ["JPY", "1200", 1200],
+    ["VND", "120000", 120000],
+  ]) {
+    assert.equal(parseAmount(input, currency), expected);
+    assert.equal(
+      parseAmount(amountInput(expected, currency), currency),
+      expected,
+    );
+  }
+  assert.equal(amountInput(1200, "USD"), "12.00");
+  assert.equal(amountInput(null, "USD"), "");
+  for (const input of [
+    "",
+    "1.001",
+    "-1",
+    "1e3",
+    "Infinity",
+    "10000000000.01",
+    "NaN",
+    "1,50",
+  ])
+    assert.equal(parseAmount(input, "USD"), null);
+  assert.equal(parseAmount("12.5", "JPY"), null);
+});
+test("preview ordering preserves all media and rejects invalid positions", () => {
+  const items = [{ url: "one" }, { url: "two" }, { url: "three" }];
+  assert.deepEqual(
+    movePreview(items, 0, 2).map((item) => item.url),
+    ["two", "three", "one"],
+  );
+  assert.deepEqual(
+    movePreview(items, 2, 0).map((item) => item.url),
+    ["three", "one", "two"],
+  );
+  assert.equal(movePreview(items, -1, 0), items);
+  assert.equal(movePreview(items, 0, 3), items);
+  assert.equal(items[0].url, "one");
+});
+test("publication checklist points unpriced licenses back to pricing and accepts explicit zero", () => {
+  const artwork = "/media/00000000-0000-0000-0000-000000000000.webp";
+  const asset = {
+    ...p,
+    slug: "asset",
+    categoryId: "models",
+    description: "Details",
+    shortDescription: "Summary",
+    thumbnail: artwork,
+    mediaGallery: [{ type: "image", url: artwork }],
+    licenses: [createLicensePreset("personal")],
+  };
+  assert.deepEqual(
+    publicationIssues(asset).map((issue) => issue.step),
+    ["pricing"],
+  );
+  asset.licenses[0] = {
+    ...asset.licenses[0],
+    extraPrice: 0,
+    pricingConfigured: true,
+  };
+  assert.deepEqual(publicationIssues(asset), []);
+  assert.deepEqual(prices(asset), [1200]);
+  assert.deepEqual(
+    prices({ ...asset, editions: [{ ...asset.editions[0], price: null }] }),
+    [],
   );
 });
 test("licensing installation preserves unrelated settings and updates only eligible drafts", () => {

@@ -505,7 +505,11 @@ try {
           token: admin.token,
           data: {
             ...current,
-            mediaGallery: [...current.mediaGallery, modelPreview],
+            mediaGallery: [
+              ...current.mediaGallery,
+              modelPreview,
+              products[1].mediaGallery[0],
+            ],
           },
         });
       },
@@ -562,22 +566,28 @@ try {
     await check(
       "unconfigured license prices are rejected by the trusted order endpoint",
       async () => {
+        const unpriced = {
+          ...products[0],
+          slug: "unpriced-fixture",
+          title: "Unpriced licensed fixture",
+          featured: false,
+          licenses: [{ ...products[0].licenses[0], pricingConfigured: false }],
+          editions: [{ ...products[0].editions[0], licenseIds: ["personal"] }],
+        };
+        const publication = await request("/api/admin/products/unpriced", {
+          method: "PUT",
+          token: admin.token,
+          data: unpriced,
+        });
+        assert.equal(publication.status, 400);
+        assert.match((await publication.json()).error, /no priced license/);
         await json("/admin/products/unpriced", {
           method: "PUT",
           token: admin.token,
-          data: {
-            ...products[0],
-            slug: "unpriced-fixture",
-            title: "Unpriced licensed fixture",
-            featured: false,
-            licenses: [
-              { ...products[0].licenses[0], pricingConfigured: false },
-            ],
-            editions: [
-              { ...products[0].editions[0], licenseIds: ["personal"] },
-            ],
-          },
+          data: { ...unpriced, status: "draft" },
         });
+        // Existing published records must stay readable until their prices are fixed.
+        await db.doc("products/unpriced").update({ status: "published" });
         const listing = (await json("/catalog")).products.find(
           (item) => item.id === "unpriced",
         );
@@ -1047,6 +1057,83 @@ try {
     await page.goto(base + "/products/fixture-0");
     await page.getByRole("heading", { name: "Ribbon Study / 01" }).waitFor();
     await check(
+      "product previews support arrows, keyboard, image dragging and lightbox navigation",
+      async () => {
+        const gallery = page.getByRole("region", { name: "Product previews" });
+        const main = gallery.locator(".gallery-main");
+        assert.ok(
+          await gallery
+            .getByRole("button", { name: "Previous preview", exact: true })
+            .isDisabled(),
+        );
+        await gallery
+          .getByRole("button", { name: "Next preview", exact: true })
+          .click();
+        assert.equal(
+          await gallery.locator(".gallery-count").innerText(),
+          "2 / 3",
+        );
+        assert.equal(await page.locator("model-viewer").count(), 0);
+        await gallery
+          .getByRole("button", { name: "Next thumbnail", exact: true })
+          .click();
+        assert.equal(
+          await gallery.locator(".gallery-count").innerText(),
+          "3 / 3",
+        );
+        await main.focus();
+        await page.keyboard.press("ArrowLeft");
+        await page.keyboard.press("ArrowLeft");
+        assert.equal(
+          await gallery.locator(".gallery-count").innerText(),
+          "1 / 3",
+        );
+        const box = await main.boundingBox();
+        await page.mouse.move(
+          box.x + box.width * 0.7,
+          box.y + box.height * 0.4,
+        );
+        await page.mouse.down();
+        await page.mouse.move(
+          box.x + box.width * 0.3,
+          box.y + box.height * 0.4,
+          { steps: 12 },
+        );
+        await page.mouse.up();
+        assert.equal(
+          await gallery.locator(".gallery-count").innerText(),
+          "2 / 3",
+        );
+        await gallery
+          .getByRole("button", { name: "Previous preview", exact: true })
+          .click();
+        await gallery
+          .getByRole("button", { name: "Expand product image" })
+          .click();
+        await page
+          .getByRole("button", { name: "Next image", exact: true })
+          .click();
+        assert.ok(
+          (
+            await page.locator(".lightbox-image img").getAttribute("alt")
+          ).endsWith("preview 3"),
+        );
+        await page.keyboard.press("ArrowLeft");
+        assert.ok(
+          (
+            await page.locator(".lightbox-image img").getAttribute("alt")
+          ).endsWith("preview 1"),
+        );
+        await page.keyboard.press("Escape");
+        assert.equal(
+          await gallery
+            .locator(".thumbnails")
+            .evaluate((e) => getComputedStyle(e).scrollbarWidth),
+          "none",
+        );
+      },
+    );
+    await check(
       "image expansion, zoom and explicitly loaded 3D preview",
       async () => {
         let modelRequests = 0;
@@ -1224,6 +1311,7 @@ try {
           data: { ...old, licenses: [], editions: [] },
         });
         await page.reload();
+        await page.getByRole("tab", { name: /Pricing & licenses/ }).click();
         await page
           .getByRole("button", { name: "Add Personal License", exact: true })
           .click();
@@ -1235,7 +1323,7 @@ try {
           2,
         );
         for (const input of await page
-          .getByLabel("Additional price in minor units", { exact: true })
+          .getByLabel("License surcharge (USD)", { exact: true })
           .all())
           assert.equal(await input.inputValue(), "");
         assert.equal(
@@ -1283,8 +1371,195 @@ try {
         );
       },
     );
+    await check(
+      "five-step product editor preserves input, flags missing license pricing and publishes a USD 12 listing",
+      async () => {
+        await page.setViewportSize({ width: 1440, height: 1050 });
+        await json("/admin/products/wizard", {
+          method: "PUT",
+          token: admin.token,
+          data: {
+            ...products[0],
+            title: "Wizard price check",
+            slug: "wizard-price-check",
+            status: "draft",
+            licenses: [
+              {
+                ...products[0].licenses[0],
+                extraPrice: 0,
+                pricingConfigured: false,
+              },
+            ],
+            editions: [
+              {
+                ...products[0].editions[0],
+                price: 1200,
+                licenseIds: ["personal"],
+              },
+            ],
+          },
+        });
+        await page.goto(base + "/admin/products/wizard/edit");
+        await page.getByLabel("Title", { exact: true }).waitFor();
+        assert.equal(await page.getByRole("tab").count(), 5);
+        assert.equal(await page.getByRole("tabpanel").count(), 1);
+        await page
+          .getByLabel("Title", { exact: true })
+          .fill("Twelve dollar asset");
+        await page.getByRole("button", { name: "Next", exact: true }).click();
+        await page
+          .getByRole("heading", { name: "Public preview gallery" })
+          .waitFor();
+        await page.getByRole("tab", { name: /Pricing & licenses/ }).click();
+        assert.equal(
+          await page
+            .getByLabel("Edition price (USD)", { exact: true })
+            .inputValue(),
+          "12.00",
+        );
+        await page
+          .getByLabel("Edition price (USD)", { exact: true })
+          .fill("12.34");
+        await page.getByRole("tab", { name: /Details/ }).click();
+        assert.equal(
+          await page.getByLabel("Title", { exact: true }).inputValue(),
+          "Twelve dollar asset",
+        );
+        await page.getByRole("tab", { name: /Pricing & licenses/ }).click();
+        assert.equal(
+          await page
+            .getByLabel("Edition price (USD)", { exact: true })
+            .inputValue(),
+          "12.34",
+        );
+        await page
+          .getByLabel("Edition price (USD)", { exact: true })
+          .fill("12");
+        await page.getByRole("tab", { name: /Review & publish/ }).click();
+        await page.getByText(/has no priced license/).waitFor();
+        await page.getByLabel("Publication status").selectOption("published");
+        await page
+          .getByRole("button", { name: "Save asset", exact: true })
+          .click();
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "publication checklist" })
+          .waitFor();
+        assert.equal(
+          (await db.doc("products/wizard").get()).get("status"),
+          "draft",
+        );
+        await page.getByRole("button", { name: "Fix", exact: true }).click();
+        await page
+          .getByRole("button", { name: "No surcharge", exact: true })
+          .click();
+        assert.equal(
+          await page.locator(".edition-total strong").innerText(),
+          "$12.00",
+        );
+        assert.equal(
+          await page.getByLabel("License surcharge (USD)").inputValue(),
+          "0.00",
+        );
+        await page
+          .getByRole("button", { name: "Add editions", exact: true })
+          .click();
+        await page.getByRole("tab", { name: /Media/ }).click();
+        await page
+          .getByRole("button", { name: "Save asset", exact: true })
+          .click();
+        assert.equal(
+          await page
+            .getByRole("tab", { name: /Pricing & licenses/ })
+            .getAttribute("aria-selected"),
+          "true",
+        );
+        assert.equal(
+          await page
+            .getByLabel("Edition name", { exact: true })
+            .nth(1)
+            .evaluate((e) => e === document.activeElement),
+          true,
+        );
+        await page
+          .getByRole("button", { name: "Remove Editions 2", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Add Commercial License", exact: true })
+          .click();
+        await page.evaluate(() => {
+          document.activeElement?.blur();
+          window.scrollTo(0, 0);
+        });
+        await page.screenshot({
+          path: output + "/product-editor-pricing-desktop.png",
+          animations: "disabled",
+          fullPage: true,
+        });
+        await page.getByRole("tab", { name: /Pricing & licenses/ }).focus();
+        await page.keyboard.press("ArrowRight");
+        assert.ok(
+          (await page
+            .getByRole("tab", { name: /Specifications/ })
+            .getAttribute("aria-selected")) === "true",
+        );
+        await page.getByRole("tab", { name: /Review & publish/ }).click();
+        await page
+          .getByRole("heading", { name: "Ready to publish", exact: true })
+          .waitFor();
+        await page.setViewportSize({ width: 375, height: 900 });
+        await page.evaluate(() => {
+          document.activeElement?.blur();
+          window.scrollTo(0, 0);
+        });
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+        );
+        await page.screenshot({
+          path: output + "/product-editor-review-mobile.png",
+          animations: "disabled",
+          fullPage: true,
+        });
+        await page
+          .getByRole("button", { name: "Save asset", exact: true })
+          .click();
+        await page.waitForURL("**/admin/products");
+        const saved = (await json("/catalog")).products.find(
+          (p) => p.id === "wizard",
+        );
+        assert.equal(saved.basePrice, 1200);
+        assert.equal(saved.licenses[0].pricingConfigured, true);
+        assert.equal(saved.licenses[1].pricingConfigured, false);
+        await page.goto(base + "/products/wizard-price-check");
+        await page
+          .getByRole("heading", { name: "Twelve dollar asset", exact: true })
+          .waitFor();
+        assert.equal(
+          await page.locator(".detail-panel .price").innerText(),
+          "$12.00",
+        );
+        await page
+          .getByRole("button", { name: "Add to Bag", exact: true })
+          .click({ trial: true });
+        await page.goto(base + "/products?q=Twelve");
+        await page.locator(".catalog-results .card").waitFor();
+        assert.equal(
+          await page.locator(".catalog-results .card strong").innerText(),
+          "$12.00",
+        );
+        await json("/admin/products/wizard", {
+          method: "PUT",
+          token: admin.token,
+          data: { ...saved, status: "archived" },
+        });
+        await page.setViewportSize({ width: 1440, height: 1050 });
+      },
+    );
     await page.goto(base + "/admin/products/fixture-0/edit");
     await page.getByLabel("Title", { exact: true }).waitFor();
+    await page.getByRole("tab", { name: /Media/ }).click();
     const galleryBeforeUploads = (
       await json("/admin/catalog", { token: admin.token })
     ).products.find((product) => product.id === "fixture-0").mediaGallery
@@ -1350,6 +1625,10 @@ try {
               image.naturalWidth > 0,
           ),
         );
+        await page.evaluate(() => {
+          document.activeElement?.blur();
+          window.scrollTo(0, 0);
+        });
         await page.screenshot({
           path: output + "/admin-multi-upload.png",
           animations: "disabled",
@@ -1417,6 +1696,79 @@ try {
         await page.unroute("**/api/admin/media");
       },
     );
+    await check(
+      "admin previews accept file drops and preserve cover selection while reordering",
+      async () => {
+        const before = await page.locator(".media-manager > .panel").count();
+        const bytes = [...(await readFile("public/discipline-2.webp"))];
+        const transfer = await page.evaluateHandle((bytes) => {
+          const data = new DataTransfer();
+          data.items.add(
+            new File([Uint8Array.from(bytes)], "dropped.webp", {
+              type: "image/webp",
+            }),
+          );
+          return data;
+        }, bytes);
+        await page
+          .locator(".upload-area")
+          .dispatchEvent("drop", { dataTransfer: transfer });
+        await transfer.dispose();
+        await page.getByText("Uploaded 1 preview.", { exact: false }).waitFor();
+        assert.equal(
+          await page.locator(".media-manager > .panel").count(),
+          before + 1,
+        );
+        const tiles = page.locator(".media-manager > .panel");
+        const original = await tiles.evaluateAll((nodes) =>
+          nodes.map(
+            (node) =>
+              node.querySelector("img")?.getAttribute("src") ||
+              node.querySelector(".media-placeholder")?.textContent,
+          ),
+        );
+        const coverBefore = await page
+          .locator(".media-tile")
+          .filter({ has: page.locator(".cover-badge") })
+          .locator("img")
+          .getAttribute("src");
+        await tiles.nth(0).dragTo(tiles.nth(2));
+        const after = await tiles.evaluateAll((nodes) =>
+          nodes.map(
+            (node) =>
+              node.querySelector("img")?.getAttribute("src") ||
+              node.querySelector(".media-placeholder")?.textContent,
+          ),
+        );
+        assert.equal(after[2], original[0]);
+        assert.equal(after[0], original[1]);
+        assert.equal(
+          await page
+            .locator(".media-tile")
+            .filter({ has: page.locator(".cover-badge") })
+            .locator("img")
+            .getAttribute("src"),
+          coverBefore,
+        );
+        await page
+          .getByRole("button", { name: "Move preview 3 earlier", exact: true })
+          .click();
+        assert.equal(
+          await tiles.nth(1).locator("img").getAttribute("src"),
+          original[0],
+        );
+        await page.evaluate(() => {
+          document.activeElement?.blur();
+          window.scrollTo(0, 0);
+        });
+        await page.screenshot({
+          path: output + "/product-editor-media-desktop.png",
+          animations: "disabled",
+          fullPage: true,
+        });
+      },
+    );
+    await page.getByRole("tab", { name: /Details/ }).click();
     await page
       .getByLabel("Title", { exact: true })
       .fill("Ribbon Study revised");
@@ -1432,7 +1784,7 @@ try {
       (await json("/admin/catalog", { token: admin.token })).products.find(
         (product) => product.id === "fixture-0",
       ).mediaGallery.length,
-      galleryBeforeUploads + 5,
+      galleryBeforeUploads + 6,
     );
     await check(
       "browser routes, guest bag, account history and admin editing",
@@ -1452,6 +1804,7 @@ try {
             "/policies/license",
             "/profile",
             "/admin/products",
+            "/admin/products/fixture-0/edit",
             "/admin/settings",
           ]) {
             await page.goto(base + path);

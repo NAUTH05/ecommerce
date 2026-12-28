@@ -146,13 +146,22 @@ export const dateText = (value) =>
         year: "numeric",
       })
     : "";
-export function Field({ label, value, onChange, area, choices, ...props }) {
+export function Field({
+  label,
+  value,
+  onChange,
+  area,
+  choices,
+  inputRef,
+  ...props
+}) {
   const inputId = useId(),
     Tag = choices ? "select" : area ? "textarea" : "input";
   return (
     <div className="field">
       <label htmlFor={inputId}>{label}</label>
       <Tag
+        ref={inputRef}
         id={inputId}
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}

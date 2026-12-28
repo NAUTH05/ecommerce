@@ -1,5 +1,14 @@
-import { lazy, Suspense, useRef, useState } from "react";
-import { Expand, Play, Box, X, ZoomIn, ZoomOut } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  Expand,
+  Play,
+  Box,
+  X,
+  ZoomIn,
+  ZoomOut,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { Art } from "./UI";
 const Model = lazy(() => import("./Model"));
 export default function Gallery({ product }) {
@@ -9,17 +18,96 @@ export default function Gallery({ product }) {
   const [index, set] = useState(0),
     [zoom, setZoom] = useState(false),
     [model, loadModel] = useState(false),
+    [open, setOpen] = useState(false),
     dialog = useRef(),
-    selected = media[index] || media[0];
+    track = useRef(),
+    gesture = useRef(),
+    selectedIndex = Math.min(index, media.length - 1),
+    selected = media[selectedIndex];
+  useEffect(() => {
+    const strip = track.current,
+      button = strip?.children[selectedIndex];
+    if (!button) return;
+    const left = button.offsetLeft - strip.offsetLeft;
+    if (
+      left < strip.scrollLeft ||
+      left + button.offsetWidth > strip.scrollLeft + strip.clientWidth
+    )
+      strip.scrollTo({
+        left: left - (strip.clientWidth - button.offsetWidth) / 2,
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+  }, [selectedIndex, media.length]);
   function choose(i) {
-    set(i);
+    set(Math.max(0, Math.min(i, media.length - 1)));
     loadModel(false);
+    setZoom(false);
   }
+  function move(direction, imagesOnly = false) {
+    for (
+      let i = selectedIndex + direction;
+      i >= 0 && i < media.length;
+      i += direction
+    ) {
+      if (!imagesOnly || media[i].type === "image") {
+        choose(i);
+        return;
+      }
+    }
+  }
+  function keyNavigation(event, imagesOnly = false) {
+    if (event.target.closest("video, model-viewer, input")) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      move(event.key === "ArrowRight" ? 1 : -1, imagesOnly);
+    }
+  }
+  const previousImage = media
+      .slice(0, selectedIndex)
+      .some((m) => m.type === "image"),
+    nextImage = media.slice(selectedIndex + 1).some((m) => m.type === "image");
+  function pointerDown(event) {
+    if (
+      selected.type !== "image" ||
+      (open && zoom) ||
+      event.button !== 0 ||
+      !event.isPrimary ||
+      event.target.closest("button")
+    )
+      return;
+    gesture.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function pointerUp(event) {
+    const start = gesture.current;
+    gesture.current = null;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = event.clientX - start.x,
+      dy = event.clientY - start.y;
+    if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.3)
+      move(dx < 0 ? 1 : -1, open);
+  }
+  const dragProps = {
+    onPointerDown: pointerDown,
+    onPointerUp: pointerUp,
+    onPointerCancel: () => {
+      gesture.current = null;
+    },
+    onLostPointerCapture: () => {
+      gesture.current = null;
+    },
+  };
   const visual =
     selected.type === "image" ? (
       <Art
         src={selected.url}
-        alt={product.title + " preview " + (index + 1)}
+        alt={product.title + " preview " + (selectedIndex + 1)}
         eager
         sizes="(max-width: 750px) 100vw, 60vw"
       />
@@ -36,20 +124,64 @@ export default function Gallery({ product }) {
         <Model src={selected.url} />
       </Suspense>
     ) : (
-      <button className="button secondary" onClick={() => loadModel(true)}>
+      <button
+        type="button"
+        className="button secondary"
+        onClick={() => loadModel(true)}
+      >
         <Box /> Load 3D preview
       </button>
     );
   return (
-    <div className="gallery">
-      <div className="gallery-main">
+    <div
+      className="gallery"
+      role="region"
+      aria-roledescription="carousel"
+      aria-label="Product previews"
+      onKeyDown={(event) => keyNavigation(event)}
+    >
+      <div
+        className={
+          "gallery-main" + (selected.type === "image" ? " swipe-image" : "")
+        }
+        tabIndex={0}
+        aria-label="Preview viewer. Use arrow keys or drag an image to navigate."
+        {...dragProps}
+      >
         {visual}
+        {media.length > 1 && (
+          <>
+            <button
+              type="button"
+              className="icon-button gallery-arrow previous"
+              aria-label="Previous preview"
+              aria-disabled={!selectedIndex}
+              onClick={() => move(-1)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              type="button"
+              className="icon-button gallery-arrow next"
+              aria-label="Next preview"
+              aria-disabled={selectedIndex === media.length - 1}
+              onClick={() => move(1)}
+            >
+              <ChevronRight />
+            </button>
+          </>
+        )}
+        <span className="gallery-count" aria-live="polite" aria-atomic="true">
+          {selectedIndex + 1} / {media.length}
+        </span>
         {selected.type === "image" && (
           <button
+            type="button"
             className="icon-button expand"
             aria-label="Expand product image"
             onClick={() => {
               setZoom(false);
+              setOpen(true);
               dialog.current.showModal();
             }}
           >
@@ -57,51 +189,109 @@ export default function Gallery({ product }) {
           </button>
         )}
       </div>
-      <div className="thumbnails" aria-label="Product media">
-        {media.map((m, i) => (
-          <button
-            aria-label={
-              "Preview " + (i + 1) + (m.type === "image" ? "" : " " + m.type)
-            }
-            aria-pressed={index === i}
-            key={m.url}
-            onClick={() => choose(i)}
-          >
-            {m.type === "image" ? (
-              <Art src={m.url} alt="" sizes="100px" />
-            ) : m.type === "video" ? (
-              <Play />
-            ) : (
-              <Box />
-            )}
-          </button>
-        ))}
+      <div className="gallery-strip">
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Previous thumbnail"
+          aria-disabled={!selectedIndex}
+          onClick={() => move(-1)}
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <div className="thumbnails" ref={track} aria-label="Product media">
+          {media.map((m, i) => (
+            <button
+              type="button"
+              aria-label={
+                "Preview " + (i + 1) + (m.type === "image" ? "" : " " + m.type)
+              }
+              aria-pressed={selectedIndex === i}
+              key={m.url || i}
+              onClick={() => choose(i)}
+            >
+              {m.type === "image" ? (
+                <Art src={m.url} alt="" sizes="100px" />
+              ) : m.type === "video" ? (
+                <Play />
+              ) : (
+                <Box />
+              )}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Next thumbnail"
+          aria-disabled={selectedIndex === media.length - 1}
+          onClick={() => move(1)}
+        >
+          <ChevronRight size={18} />
+        </button>
       </div>
       <dialog
         className="lightbox"
         aria-label="Expanded product image"
         ref={dialog}
-        onClick={(e) => {
-          if (e.target === dialog.current) dialog.current.close();
+        onClose={() => {
+          setOpen(false);
+          setZoom(false);
+        }}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          keyNavigation(event, true);
+        }}
+        onClick={(event) => {
+          if (event.target === dialog.current) dialog.current.close();
         }}
       >
         <div className="lightbox-tools">
+          <span>
+            {selectedIndex + 1} / {media.length}
+          </span>
           <button
+            type="button"
+            aria-label="Previous image"
+            aria-disabled={!previousImage}
+            onClick={() => move(-1, true)}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            type="button"
+            aria-label="Next image"
+            aria-disabled={!nextImage}
+            onClick={() => move(1, true)}
+          >
+            <ChevronRight />
+          </button>
+          <button
+            type="button"
             aria-label="Toggle image zoom"
             onClick={() => setZoom((v) => !v)}
           >
             {zoom ? <ZoomOut /> : <ZoomIn />}
           </button>
           <button
+            type="button"
             aria-label="Close image"
             onClick={() => dialog.current.close()}
           >
             <X />
           </button>
         </div>
-        <div className={"lightbox-image " + (zoom ? "zoom" : "")}>
+        <div
+          className={"lightbox-image " + (zoom ? "zoom" : "swipe-image")}
+          {...dragProps}
+        >
           {selected.type === "image" && (
-            <Art src={selected.url} alt={product.title} eager sizes="100vw" />
+            <Art
+              src={selected.url}
+              alt={product.title + " preview " + (selectedIndex + 1)}
+              eager
+              sizes="100vw"
+            />
           )}
         </div>
       </dialog>

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { defaults } from "../shared/store.js";
+import { publicationIssues } from "../shared/productEditor.js";
 import {
   ensure,
   product,
@@ -90,6 +91,10 @@ export function catalogService(db) {
     if (table === "storeSettings") ensure(key === "public");
     const data = schemas[table].parse(body),
       ref = db.doc(table + "/" + id.parse(key));
+    if (table === "products" && data.status === "published") {
+      const issues = publicationIssues(data);
+      ensure(!issues.length, issues.map((issue) => issue.message).join(" "));
+    }
     await db.runTransaction(async (tx) => {
       const old = await tx.get(ref);
       ensure(

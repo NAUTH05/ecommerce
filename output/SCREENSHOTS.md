@@ -16,6 +16,13 @@ Captured from the built application on December 29, 2026 in Asia/Saigon. Populat
 | Order history | | [View](playwright/orders-mobile.png) |
 | Account profile | | [View](playwright/profile-mobile.png) |
 | Studio dashboard | [View](playwright/admin-desktop.png) | [View](playwright/admin-mobile.png) |
-| Multiple gallery uploads and retry | | [View](playwright/admin-multi-upload.png) |
+| Product editor pricing | [View](playwright/product-editor-pricing-desktop.png) | |
+| Product editor publication checklist | | [View](playwright/product-editor-review-mobile.png) |
+| Product editor media ordering | [View](playwright/product-editor-media-desktop.png) | |
+| Multiple gallery uploads and retry | [View](playwright/admin-multi-upload.png) | |
 
 Desktop captures use a 1440-pixel viewport. Mobile captures use 375 pixels. Automated overflow checks also cover 768 and 1024 pixels. Full-page captures disable animations for a stable view.
+
+## Public price verification
+
+[Modular Tactical Backpack at $12.00](playwright/backpack-live-price.png) was captured from the public HTTPS storefront after the creator-requested price correction. It shows the existing deployed frontend and real product data. The editor screenshots above show the updated local build. The public capture was read-only and created no accounts or orders.

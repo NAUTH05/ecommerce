@@ -51,7 +51,9 @@ export const options = (product, edition) =>
 export function prices(product) {
   const active = product.editions.filter((e) => e.available);
   return (active.length ? active : product.editions).flatMap((e) =>
-    options(product, e).map((l) => l.extraPrice + e.price),
+    Number.isSafeInteger(e.price) && e.price >= 0
+      ? options(product, e).map((l) => l.extraPrice + e.price)
+      : [],
   );
 }
 export const orderable = (product) =>

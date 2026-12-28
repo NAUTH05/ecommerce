@@ -29,7 +29,11 @@ Store settings include licenseAgreement with version, ISO effectiveDate and lice
 
 Amounts use integer minor units. The shared Intl currency metadata handles zero-decimal currencies such as JPY and VND. Currency is constrained to the supported selector list. An order cannot mix currencies. Distinct editions and licenses of the same product have separate bag identities. Each digital selection appears once. There are no quantities or inventory operations.
 
+The five-step product editor accepts major currency amounts and converts decimal strings to integer minor units without floating-point rounding. A USD input of 12 becomes 1200 in Firestore. Existing stored amounts retain their value when opened in the new editor. No surcharge explicitly stores extraPrice 0 with pricingConfigured true. An empty license surcharge remains unconfigured. Gallery reordering updates only mediaGallery order and preserves the selected thumbnail.
+
 A published asset needs a category, summary, description, at least one edition with an allowed license and a gallery image selected as the thumbnail. Its public media paths refer to managed uploads. Descriptions and notes are plain text escaped by React, with line breaks preserved. HTML input never becomes executable markup.
+
+Publishing or updating a published product also requires each edition to have a configured allowed license. This check runs in the trusted save service. Catalog reads continue to accept older published products with unconfigured prices so that administrators can repair them. An unused unconfigured license does not block publication. The order endpoint continues to reject any unconfigured selection.
 
 ## Order transaction
 

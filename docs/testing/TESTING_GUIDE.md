@@ -1,5 +1,9 @@
 # Development verification
 
+The product-editor regression covers all five tabs, retained values, keyboard tab navigation, required fields inside hidden panels, publication warnings, explicit zero surcharges and publishing a USD 12 listing. It checks both the public card and detail price and verifies that unused unconfigured licenses can remain. The trusted API rejects new unpriced publication, while older unpriced published records remain readable and unavailable for ordering. Currency unit tests cover exact decimal conversion, zero-decimal currencies, empty/invalid input and amount limits.
+
+Gallery checks cover previous/next controls, keyboard input, mouse dragging, counters and expanded-image navigation across intervening model previews. Model previews still require an explicit load action. Admin media checks also drop a real browser File, reorder cards through native drag events, use a move button and confirm the cover remains selected. Desktop and mobile editor screenshots are saved alongside the existing gallery evidence.
+
 Run npm test for order, identity, permission and metadata unit checks. Run npm run test:integration with Java 25+ for the Firebase emulators, built application, HTTP checks, security rules and Playwright browser flows.
 
 The Firestore emulator does not enforce composite-index requirements. The unit suite includes a database double that rejects ordered queries. It verifies empty and populated catalog loading, publication and legacy isolation, category ordering, related-product filtering and customer/admin order lists using automatic indexes alone. A missing-index error also has a regression test for useful diagnostics without private SDK details. These checks supplement emulator coverage.

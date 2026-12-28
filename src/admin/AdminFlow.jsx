@@ -9,6 +9,8 @@ import {
 } from "react-router-dom";
 import { Plus, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { api, useResource } from "../services/firestore";
+import { uploadPreviewFiles } from "../services/mediaUpload";
+import { maxGalleryItems } from "../../shared/media";
 import { Art, Check, Field, Notice, Wait, dateText } from "../components/UI";
 import { ProductView } from "../pages/Detail";
 import { OrderBody } from "../pages/Orders";
@@ -59,39 +61,103 @@ function Heading({ title, children }) {
     </div>
   );
 }
-function Upload({ onUpload, images = false }) {
+function Upload({
+  onUpload,
+  images = false,
+  multiple = false,
+  maxFiles = 1,
+  onBusyChange,
+  disabled = false,
+}) {
   const [busy, set] = useState(false),
-    [error, fail] = useState("");
+    [error, fail] = useState(""),
+    [progress, setProgress] = useState(""),
+    [result, setResult] = useState(null);
+  async function send(files) {
+    if (!files.length) return;
+    fail("");
+    setResult(null);
+    if (files.length > maxFiles) {
+      fail(
+        `Choose up to ${maxFiles} more preview${maxFiles === 1 ? "" : "s"}. Remove an existing preview to make room.`,
+      );
+      return;
+    }
+    set(true);
+    onBusyChange?.(true);
+    try {
+      setResult(
+        await uploadPreviewFiles(files, {
+          upload: (file) => api("/admin/media", "POST", file),
+          onUpload,
+          onProgress: (current, total) =>
+            setProgress(`Uploading ${current} of ${total}…`),
+        }),
+      );
+    } finally {
+      set(false);
+      onBusyChange?.(false);
+      setProgress("");
+    }
+  }
   return (
     <div>
       <label className="upload">
-        {busy ? "Uploading…" : "Upload public preview"}
+        {busy
+          ? progress || "Uploading…"
+          : multiple
+            ? "Upload public previews"
+            : "Upload public preview"}
         <input
-          disabled={busy}
+          disabled={busy || disabled || maxFiles < 1}
           type="file"
+          multiple={multiple}
+          aria-label={
+            multiple ? "Upload public previews" : "Upload public preview"
+          }
           accept={
             images
               ? "image/png,image/jpeg,image/webp,image/avif"
               : "image/png,image/jpeg,image/webp,image/avif,video/mp4,video/webm,.glb,.gltf"
           }
           onChange={async (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            set(true);
-            fail("");
-            try {
-              const media = await api("/admin/media", "POST", file);
-              onUpload(media);
-            } catch (error) {
-              fail(error.message);
-            } finally {
-              set(false);
-              e.target.value = "";
-            }
+            const files = Array.from(e.currentTarget.files);
+            e.currentTarget.value = "";
+            await send(files);
           }}
         />
       </label>
       <Notice error>{error}</Notice>
+      <div aria-live="polite" aria-atomic="true">
+        {busy && <p>{progress}</p>}
+        {result?.uploaded > 0 && (
+          <p>
+            Uploaded {result.uploaded} preview{result.uploaded === 1 ? "" : "s"}
+            . Save your changes to keep these previews.
+          </p>
+        )}
+      </div>
+      {result?.failed.length > 0 && (
+        <>
+          <Notice error>
+            <ul>
+              {result.failed.map(({ file, message }, index) => (
+                <li key={index}>
+                  {file.name} — {message}
+                </li>
+              ))}
+            </ul>
+          </Notice>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={busy || disabled || maxFiles < 1}
+            onClick={() => send(result.failed.map(({ file }) => file))}
+          >
+            Retry failed uploads
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -319,6 +385,7 @@ function ProductForm({ data }) {
     ),
     [error, fail] = useState(""),
     [busy, working] = useState(false),
+    [uploading, setUploading] = useState(false),
     [preview, showPreview] = useState(false);
   if (id && !old) return <p>Asset not found.</p>;
   const change = (key, value) => set((f) => ({ ...f, [key]: value })),
@@ -339,6 +406,7 @@ function ProductForm({ data }) {
     );
   async function submit(e) {
     e.preventDefault();
+    if (uploading || busy) return;
     fail("");
     working(true);
     try {
@@ -355,6 +423,7 @@ function ProductForm({ data }) {
       <Heading title={old ? "Edit asset." : "Create an asset."}>
         <button
           className="button secondary"
+          disabled={uploading || busy}
           onClick={() => showPreview(!preview)}
         >
           {preview ? "Back to editor" : "Preview draft"}
@@ -423,6 +492,10 @@ function ProductForm({ data }) {
               outside this gallery.
             </p>
             <Upload
+              multiple
+              maxFiles={maxGalleryItems - form.mediaGallery.length}
+              onBusyChange={setUploading}
+              disabled={busy}
               onUpload={(m) =>
                 set((f) => ({
                   ...f,
@@ -431,6 +504,10 @@ function ProductForm({ data }) {
                 }))
               }
             />
+            <p className="quiet">
+              {form.mediaGallery.length} / {maxGalleryItems} previews. Select
+              multiple files at once. Each file can be up to 50 MB.
+            </p>
             <div className="media-manager">
               {form.mediaGallery.map((m, i) => (
                 <div className="panel" key={m.url}>
@@ -623,8 +700,8 @@ function ProductForm({ data }) {
           </section>
           <Notice error>{error}</Notice>
           <div className="row">
-            <button className="button" disabled={busy}>
-              {busy ? "Saving…" : "Save asset"}
+            <button className="button" disabled={busy || uploading}>
+              {busy ? "Saving…" : uploading ? "Uploading…" : "Save asset"}
             </button>
             <Link to="/admin/products">Cancel</Link>
           </div>

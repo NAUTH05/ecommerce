@@ -3,6 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { FieldValue } from "firebase-admin/firestore";
 import { z } from "zod";
 import { lineKey } from "../shared/store.js";
+import { maxPreviewBytes } from "../shared/media.js";
 import {
   canView,
   canManage,
@@ -123,7 +124,7 @@ export function api({ db, auth, app, catalog }) {
   router.post(
     "/admin/media",
     limit(30),
-    express.raw({ type: "*/*", limit: "50mb" }),
+    express.raw({ type: "*/*", limit: maxPreviewBytes }),
     async (req, res) => res.json(await upload(app, req)),
   );
   router.get("/admin/orders", async (req, res) =>

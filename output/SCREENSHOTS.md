@@ -15,5 +15,6 @@ Captured from the built application on December 28, 2026. Populated screens use 
 | Order history | | [View](playwright/orders-mobile.png) |
 | Account profile | | [View](playwright/profile-mobile.png) |
 | Studio dashboard | [View](playwright/admin-desktop.png) | [View](playwright/admin-mobile.png) |
+| Multiple gallery uploads and retry | | [View](playwright/admin-multi-upload.png) |
 
 Desktop captures use a 1440-pixel viewport. Mobile captures use 375 pixels. Automated overflow checks also cover 768 and 1024 pixels. Full-page captures disable animations for a stable view.

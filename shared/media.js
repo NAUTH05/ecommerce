@@ -1,4 +1,6 @@
 export const heroSizes = "(max-width: 700px) 100vw, 72vw";
+export const maxGalleryItems = 24;
+export const maxPreviewBytes = 50 * 1024 * 1024;
 export function previewUrl(src, { bucket, emulator } = {}) {
   if (!bucket || !src?.startsWith("/media/")) return src;
   const host = emulator

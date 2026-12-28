@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-28T19:32:02.648Z",
+  "date": "2026-12-28T20:08:19.054Z",
   "project": "demo-nauth",
   "checks": [
     "browser registration, duplicate-email feedback, password reset and missing-profile recovery",
@@ -16,12 +16,14 @@
     "transactional order rate limit survives requests with new retry keys",
     "featured showcase supports button, keyboard and drag navigation",
     "image expansion, zoom and explicitly loaded 3D preview",
+    "admin gallery accepts multiple previews, preserves successes and retries only failed files",
+    "admin gallery rejects excess selections and stops its queue on unavailable storage",
     "browser routes, guest bag, account history and admin editing",
     "primary routes fit 375, 768, 1024 and 1440 pixel screens"
   ],
   "screenshots": "output/playwright",
   "lighthouse": {
-    "performance": 93,
+    "performance": 90,
     "accessibility": 100,
     "best-practices": 100,
     "seo": 100

@@ -5,6 +5,7 @@ output/product-import/catalog.json
 output/product-import/media-cache.json
 output/product-import/import-result.json
 output/product-import/verification.json
+output/product-import/public-previews.zip
 dist/
 .playwright-cli/
 .env

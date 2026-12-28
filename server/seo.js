@@ -32,16 +32,12 @@ export function sitemap(origin, data) {
   );
 }
 export function renderPage(html, origin, path, catalog) {
-  const mediaConfig = {
-    bucket: process.env.VITE_FIREBASE_STORAGE_BUCKET,
-    emulator: process.env.FIREBASE_STORAGE_EMULATOR_HOST,
-  };
   const { title, description, image, product, group } = pageInfo(path, catalog);
   const canonical = origin + path,
     visible = urls(catalog).includes(path);
   const preload =
     path === "/" || product
-      ? `<link rel="preload" as="image" href="${escape(previewUrl(image, mediaConfig))}" imagesrcset="${escape(imageSources(image, mediaConfig) || "")}" imagesizes="${escape(product ? "(max-width: 750px) 100vw, 60vw" : heroSizes)}" fetchpriority="high">`
+      ? `<link rel="preload" as="image" href="${escape(previewUrl(image))}" imagesrcset="${escape(imageSources(image) || "")}" imagesizes="${escape(product ? "(max-width: 750px) 100vw, 60vw" : heroSizes)}" fetchpriority="high">`
       : "";
   const meta = `<title>${escape(title)}</title>
  ${preload}

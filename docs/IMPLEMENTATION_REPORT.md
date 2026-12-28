@@ -40,8 +40,8 @@ Shipping, COD, physical quantities, stock mutations, sample catalog fallbacks an
 
 | Check | Result |
 | --- | --- |
-| npm test | 16 tests passed |
-| npm run test:integration | 16 grouped integration checks passed |
+| npm test | 19 tests passed |
+| npm run test:integration | 18 grouped integration checks passed |
 | npm run build | Passed using the preserved client environment configuration |
 | npm run format:check | Passed |
 | npm audit --omit=dev | Zero reported vulnerabilities |
@@ -71,22 +71,32 @@ A browser test now registers a customer, checks duplicate-email feedback, confir
 
 The verification evidence is saved in [verification.json](../output/verification.json), the [screenshot index](../output/SCREENSHOTS.md) and the [development test guide](testing/TESTING_GUIDE.md).
 
+### Preview storage and multiple uploads
+
+A read-only check of the configured Firebase bucket returned exists=false while the supplied VPS configuration selected MEDIA_STORAGE=firebase. The documented recovery selects local storage and preserves all Firebase settings. The example environment now recommends local storage for this store. No VPS environment or process was changed during this fix.
+
+The gallery file input previously accepted only one file. It now supports multiple selections with sequential requests, visible progress, per-file errors and retries limited to failed or unattempted files. It enforces the existing 24-preview gallery limit and 50 MB file limit before sending requests. Saving and opening the draft preview wait for uploads to complete. A storage outage, permission rejection or HTTP rate limit stops the remaining queue. Single-image logo and cover fields retain single selection.
+
+The image component and server-rendered preload also previously sent images directly to Firebase even when the server selected local storage. Both now use /media/ so the server chooses the backend at runtime. Upload failures have safe, actionable messages for missing buckets, Storage access and local disk failures.
+
+All 19 unit tests and 18 emulator integration groups passed, including browser checks for multiple uploads, partial failure, retry, unavailable storage, excess selections, displayed images and persisted galleries. Production build and formatting checks passed. A local-only public-previews.zip packages the 95 existing public preview files for a separate VPS transfer. It contains no credentials or deliverable models and remains excluded from Git.
+
 ## Measured performance
 
 Lighthouse 13.9.1 ran against the production-shaped Node server and local Firebase emulators using Chrome 159, default mobile emulation, simulated mobile network conditions and four-times CPU slowdown. This is a local populated fixture catalog measurement. It does not establish a score for the public VPS or future artwork.
 
 | Category or metric | Result |
 | --- | --- |
-| Performance | 93 |
+| Performance | 90 |
 | Accessibility | 100 |
 | Best practices | 100 |
 | SEO | 100 |
 | First contentful paint | 0.8 seconds |
-| Largest contentful paint | 2.7 seconds |
-| Total blocking time | 180 milliseconds |
+| Largest contentful paint | 3.2 seconds |
+| Total blocking time | 200 milliseconds |
 | Cumulative layout shift | 0.001 |
 
-The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The latest product-import regression run scored 93 without a competing build. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
+The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The latest storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
 
 The main production JavaScript chunk is approximately 216.55 kB, or 72.62 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
 

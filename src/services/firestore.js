@@ -20,7 +20,10 @@ export async function api(path, method = "GET", data) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result)
-    throw Error(result?.error || "Connection interrupted. Please try again.");
+    throw Object.assign(
+      Error(result?.error || "Connection interrupted. Please try again."),
+      { status: response.status },
+    );
   return result;
 }
 export function useResource(path) {

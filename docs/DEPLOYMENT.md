@@ -45,6 +45,46 @@ The current local creator-product import uses MEDIA_STORAGE=local because the Fi
 
 Changing storage modes requires copying existing preview files and responsive variants to the new backend while preserving filenames. The application uses one configured preview backend at a time. Restart the Node service after changing either media setting.
 
+### Recover a preview upload returning HTTP 503
+
+The current creator project has no Firebase Storage bucket. A bucket name in VITE_FIREBASE_STORAGE_BUCKET does not create a bucket. With MEDIA_STORAGE=firebase, uploads require that bucket to exist and the server service account to have access. Do not loosen browser Storage rules to repair a server upload.
+
+For the VPS installation using local previews, set these entries in its existing root .env. Preserve all Firebase client settings and the Admin credential path.
+
+~~~dotenv
+MEDIA_STORAGE=local
+MEDIA_DIRECTORY=./data/previews
+~~~
+
+Run these commands as the same unprivileged user that owns the PM2 ecommerce process, from the application directory. A new directory enables future uploads. Existing catalog previews require the separate file transfer described below.
+
+~~~bash
+mkdir -p data/previews
+test -w data/previews && echo 'Preview directory is writable'
+npm ci
+npm run build
+pm2 restart ecosystem.config.cjs --env production --update-env
+pm2 save
+~~~
+
+If a writable-directory check fails, correct ownership or permissions for the service user before retrying. Keep the directory persistent across release changes. The latest frontend also fixes image and preload requests to use /media/ so the Node service selects the configured backend. A frontend build is required when deploying this fix. Later MEDIA_STORAGE or MEDIA_DIRECTORY changes require a backend restart.
+
+The imported previews are excluded from Git. Copy the local data/previews contents into this VPS directory, keeping every UUID filename and responsive variant unchanged. Do not copy model deliverables or the service-account JSON into this directory.
+
+A local-only transfer archive is available at output/product-import/public-previews.zip in the creator workspace. It contains the 95 existing preview files at the archive root. Upload it separately, then extract it into data/previews. The archive remains excluded from Git.
+
+~~~bash
+unzip -n public-previews.zip -d data/previews
+~~~
+
+After restarting, open Studio admin, edit an asset and choose Upload public previews. The gallery accepts multiple selections and uploads one file at a time. Its existing limits are 24 previews per product and 50 MB per file. Successful uploads remain in the editor when another file fails. Retry failed uploads resends only failed or unattempted files. Save asset stores the completed gallery after uploads finish. Logo and cover fields accept one image.
+
+If uploads still fail, inspect the authenticated /api/admin/media response and the service logs locally. The new errors distinguish missing buckets, Storage access and local disk problems. Avoid posting complete .env files, credentials or unfiltered logs.
+
+~~~bash
+pm2 logs ecommerce --lines 50 --nostream
+~~~
+
 ## Reverse proxy and TLS
 
 Use an Nginx server with a valid TLS certificate. Replace the hostname and certificate paths with your configuration. Redirect HTTP to HTTPS in your certificate setup.

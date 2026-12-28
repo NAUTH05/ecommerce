@@ -965,6 +965,138 @@ try {
     });
     await page.goto(base + "/admin/products/fixture-0/edit");
     await page.getByLabel("Title", { exact: true }).waitFor();
+    const galleryBeforeUploads = (
+      await json("/admin/catalog", { token: admin.token })
+    ).products.find((product) => product.id === "fixture-0").mediaGallery
+      .length;
+    await check(
+      "admin gallery accepts multiple previews, preserves successes and retries only failed files",
+      async () => {
+        const bytes = await readFile("public/discipline-2.webp");
+        const files = ["first.webp", "retry.webp", "last.webp"].map((name) => ({
+          name,
+          mimeType: "image/webp",
+          buffer: bytes,
+        }));
+        let attempts = 0;
+        await page.route("**/api/admin/media", async (route) => {
+          attempts++;
+          if (attempts === 1) await delay(400);
+          if (attempts === 2)
+            return route.fulfill({
+              status: 400,
+              contentType: "application/json",
+              body: JSON.stringify({ error: "Test image needs retry." }),
+            });
+          await route.continue();
+        });
+        const picker = page.getByLabel("Upload public previews", {
+          exact: true,
+        });
+        assert.equal(await picker.getAttribute("multiple"), "");
+        await picker.setInputFiles(files);
+        assert.ok(
+          await page
+            .getByRole("button", { name: "Uploading…", exact: true })
+            .isDisabled(),
+        );
+        await page
+          .getByText("Uploaded 2 previews.", { exact: false })
+          .waitFor();
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "retry.webp" })
+          .waitFor();
+        assert.equal(attempts, 3);
+        assert.equal(
+          await page.locator(".media-manager > .panel").count(),
+          galleryBeforeUploads + 2,
+        );
+        await page
+          .getByRole("button", { name: "Retry failed uploads", exact: true })
+          .click();
+        await page.getByText("Uploaded 1 preview.", { exact: false }).waitFor();
+        assert.equal(attempts, 4);
+        assert.equal(
+          await page.locator(".media-manager > .panel").count(),
+          galleryBeforeUploads + 3,
+        );
+        await page.unroute("**/api/admin/media");
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll(".media-manager img")].every(
+            (image) =>
+              image.getAttribute("src").startsWith("/media/") &&
+              image.complete &&
+              image.naturalWidth > 0,
+          ),
+        );
+        await page.screenshot({
+          path: output + "/admin-multi-upload.png",
+          animations: "disabled",
+          fullPage: true,
+        });
+      },
+    );
+    await check(
+      "admin gallery rejects excess selections and stops its queue on unavailable storage",
+      async () => {
+        const bytes = await readFile("public/discipline-2.webp");
+        const file = (name) => ({
+          name,
+          mimeType: "image/webp",
+          buffer: bytes,
+        });
+        const picker = page.getByLabel("Upload public previews", {
+          exact: true,
+        });
+        let attempts = 0;
+        await page.route("**/api/admin/media", async (route) => {
+          attempts++;
+          if (attempts === 1)
+            return route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({
+                error: "The Firebase preview bucket does not exist.",
+              }),
+            });
+          await route.continue();
+        });
+        await picker.setInputFiles(
+          Array.from({ length: 25 }, (_, i) => file(`excess-${i}.webp`)),
+        );
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "Choose up to" })
+          .waitFor();
+        assert.equal(attempts, 0);
+        await picker.setInputFiles([
+          file("storage-first.webp"),
+          file("storage-second.webp"),
+        ]);
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "bucket does not exist" })
+          .waitFor();
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "Not uploaded" })
+          .waitFor();
+        assert.equal(attempts, 1);
+        await page
+          .getByRole("button", { name: "Retry failed uploads", exact: true })
+          .click();
+        await page
+          .getByText("Uploaded 2 previews.", { exact: false })
+          .waitFor();
+        assert.equal(attempts, 3);
+        assert.equal(
+          await page.locator(".media-manager > .panel").count(),
+          galleryBeforeUploads + 5,
+        );
+        await page.unroute("**/api/admin/media");
+      },
+    );
     await page
       .getByLabel("Title", { exact: true })
       .fill("Ribbon Study revised");
@@ -975,6 +1107,12 @@ try {
         (p) => p.id === "fixture-0",
       ).title,
       "Ribbon Study revised",
+    );
+    assert.equal(
+      (await json("/admin/catalog", { token: admin.token })).products.find(
+        (product) => product.id === "fixture-0",
+      ).mediaGallery.length,
+      galleryBeforeUploads + 5,
     );
     await check(
       "browser routes, guest bag, account history and admin editing",

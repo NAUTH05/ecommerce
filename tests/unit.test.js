@@ -5,7 +5,8 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { upload, media } from "../server/media.js";
+import { upload, media, previewStorageError } from "../server/media.js";
+import { uploadPreviewFiles } from "../src/services/mediaUpload.js";
 import {
   snapshot,
   canView,
@@ -16,7 +17,7 @@ import {
 } from "../server/domain.js";
 import { lineKey, defaults, money } from "../shared/store.js";
 import { renderPage } from "../server/seo.js";
-import { previewUrl, imageSources } from "../shared/media.js";
+import { previewUrl, imageSources, maxPreviewBytes } from "../shared/media.js";
 import { catalogService } from "../server/catalog.js";
 import { api, errors } from "../server/api.js";
 import { authErrorMessage } from "../src/services/authErrors.js";
@@ -57,6 +58,99 @@ const line = {
 };
 const quote = (items = [line], doc = p) =>
   snapshot(items, new Map([["p", doc]]));
+test("preview batches upload sequentially, retain successes and report individual failures", async () => {
+  const files = [
+    { name: "first.png", size: 100 },
+    { name: "broken.png", size: 100 },
+    { name: "large.png", size: maxPreviewBytes + 1 },
+    { name: "last.png", size: 100 },
+  ];
+  const saved = [],
+    attempted = [],
+    progress = [];
+  let active = 0;
+  const result = await uploadPreviewFiles(files, {
+    upload: async (file) => {
+      active++;
+      assert.equal(active, 1);
+      attempted.push(file.name);
+      await Promise.resolve();
+      active--;
+      if (file.name === "broken.png")
+        throw Object.assign(Error("Invalid image."), { status: 400 });
+      return { type: "image", url: file.name };
+    },
+    onUpload: (media) => saved.push(media.url),
+    onProgress: (current, total) => progress.push([current, total]),
+  });
+  assert.equal(result.uploaded, 2);
+  assert.deepEqual(saved, ["first.png", "last.png"]);
+  assert.deepEqual(attempted, ["first.png", "broken.png", "last.png"]);
+  assert.deepEqual(
+    result.failed.map((entry) => entry.file.name),
+    ["broken.png", "large.png"],
+  );
+  assert.match(result.failed[1].message, /50 MB/);
+  assert.deepEqual(progress, [
+    [1, 4],
+    [2, 4],
+    [3, 4],
+    [4, 4],
+  ]);
+});
+test("preview batches stop on storage, authentication and rate-limit failures", async () => {
+  for (const status of [401, 403, 429, 503]) {
+    let attempted = 0;
+    const files = ["first.png", "second.png"].map((name) => ({
+      name,
+      size: 100,
+    }));
+    const result = await uploadPreviewFiles(files, {
+      upload: async () => {
+        attempted++;
+        throw Object.assign(Error("Action required."), { status });
+      },
+      onUpload: () => assert.fail("No file should be added"),
+    });
+    assert.equal(attempted, 1);
+    assert.equal(result.uploaded, 0);
+    assert.equal(result.failed.length, 2);
+    assert.match(result.failed[1].message, /Not uploaded/);
+  }
+});
+test("preview storage failures explain configuration problems without exposing provider details", (t) => {
+  const logs = [];
+  t.mock.method(console, "error", (...args) => logs.push(args.join(" ")));
+  for (const [code, local, expected] of [
+    [404, false, /bucket does not exist/],
+    ["404", false, /MEDIA_STORAGE=local/],
+    ["storage/no-default-bucket", false, /bucket does not exist/],
+    [403, false, /Storage permissions/],
+    ["EACCES", true, /write permissions/],
+    ["ENOSPC", true, /disk is full/],
+    [500, false, /storage is unavailable/],
+  ]) {
+    const error = previewStorageError(
+      { code, message: "private-provider-detail" },
+      local,
+    );
+    const response = {
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+        return this;
+      },
+    };
+    errors(error, {}, response);
+    assert.equal(response.statusCode, 503);
+    assert.match(response.body.error, expected);
+    assert.ok(!response.body.error.includes("private-provider-detail"));
+  }
+  assert.ok(logs.every((entry) => !entry.includes("private-provider-detail")));
+});
 test("local previews are processed and served through the restricted media namespace", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "nauth-previews-"));
   const previous = {
@@ -198,6 +292,10 @@ test("responsive preview URLs use the public preview namespace", () => {
   );
   assert.ok(imageSources(path, config).includes("-640.webp?alt=media 640w"));
   assert.equal(previewUrl("/studio.webp", config), "/studio.webp");
+  assert.equal(previewUrl(path), path);
+  assert.ok(
+    imageSources(path).startsWith(path.replace(".webp", "-640.webp") + " 640w"),
+  );
 });
 test("order ownership and admin permissions", () => {
   assert.equal(canView({ kind: "digital", userId: "a" }, "a"), true);

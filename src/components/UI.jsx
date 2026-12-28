@@ -4,13 +4,6 @@ import { ArrowUpRight, Box } from "lucide-react";
 import { categoryName, prices, money, assetPath } from "../../shared/store";
 import { useStore } from "../contexts/StoreContext";
 import { imageSources, previewUrl } from "../../shared/media";
-const previewConfig = {
-  bucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  emulator:
-    import.meta.env.VITE_FIREBASE_PROJECT_ID === "demo-nauth"
-      ? "127.0.0.1:9292"
-      : "",
-};
 export function Art({
   src,
   alt = "",
@@ -24,12 +17,12 @@ export function Art({
         <Box />
       </div>
     );
-  const srcSet = imageSources(src, previewConfig);
+  const srcSet = imageSources(src);
   return (
     <img
       draggable="false"
       alt={alt}
-      src={previewUrl(src, previewConfig)}
+      src={previewUrl(src)}
       srcSet={srcSet}
       sizes={srcSet ? sizes : undefined}
       loading={eager ? "eager" : "lazy"}

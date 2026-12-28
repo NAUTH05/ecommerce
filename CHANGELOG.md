@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added multiple public-preview selection with sequential uploads, progress, per-file failures and retrying failed files. Product saves wait for uploads, and the existing 24-preview and 50 MB limits are shown in the editor.
+- Fixed image display and preload URLs to respect the server's preview-storage setting. Missing Firebase buckets, Storage permissions and local disk failures now produce actionable administrator upload errors.
+- Documented the VPS local-storage setup and the separate transfer of existing preview files.
 - Added creator-supplied product drafts through a create-only importer with source-file provenance and reusable preview uploads. Pricing and licenses remain unset until configured by the creator.
 - Added filesystem preview storage for local and VPS use, plus tests for image processing, responsive variants and restricted file access. Unconfigured prices display as Pricing not set.
 - Replaced generic authentication failures with specific registration, password-policy, configuration and rate-limit messages. Added browser coverage for registration, duplicate-email feedback and reset-email delivery in isolated emulators.

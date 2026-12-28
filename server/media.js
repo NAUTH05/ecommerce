@@ -18,6 +18,25 @@ function localStorage() {
 function mediaDirectory() {
   return path.resolve(repoRoot, process.env.MEDIA_DIRECTORY || "data/previews");
 }
+export function previewStorageError(error, local) {
+  let message = local
+    ? "Local preview storage is unavailable. Check MEDIA_DIRECTORY and the server user's write permissions."
+    : "Firebase preview storage is unavailable. Check the bucket configuration and service-account permissions.";
+  if (!local && [404, "404", "storage/no-default-bucket"].includes(error.code))
+    message =
+      "The Firebase preview bucket does not exist. Configure Firebase Storage or set MEDIA_STORAGE=local on the server and restart it.";
+  if (!local && [401, 403, "401", "403"].includes(error.code))
+    message =
+      "The server cannot access Firebase preview storage. Check the service account's Storage permissions.";
+  if (local && error.code === "ENOSPC")
+    message = "The preview storage disk is full. Free disk space and retry.";
+  console.error(
+    "Preview upload failed",
+    local ? "local storage" : "Firebase Storage",
+    message,
+  );
+  return new RequestError(503, message);
+}
 export async function upload(app, req) {
   const bytes = req.body,
     type = req.get("Content-Type");
@@ -26,22 +45,33 @@ export async function upload(app, req) {
     "Choose a valid preview file.",
   );
   const key = randomUUID(),
-    local = localStorage(),
-    bucket = local ? null : getStorage(app).bucket();
-  async function put(file, buffer, contentType) {
-    if (local) {
-      const directory = mediaDirectory();
-      await mkdir(directory, { recursive: true });
-      await writeFile(path.join(directory, file), buffer, { flag: "wx" });
-      return;
+    local = localStorage();
+  let bucket;
+  if (!local) {
+    try {
+      bucket = getStorage(app).bucket();
+    } catch (error) {
+      throw previewStorageError(error, false);
     }
-    await bucket.file("previews/" + file).save(buffer, {
-      resumable: false,
-      metadata: {
-        contentType,
-        cacheControl: "public,max-age=31536000,immutable",
-      },
-    });
+  }
+  async function put(file, buffer, contentType) {
+    try {
+      if (local) {
+        const directory = mediaDirectory();
+        await mkdir(directory, { recursive: true });
+        await writeFile(path.join(directory, file), buffer, { flag: "wx" });
+        return;
+      }
+      await bucket.file("previews/" + file).save(buffer, {
+        resumable: false,
+        metadata: {
+          contentType,
+          cacheControl: "public,max-age=31536000,immutable",
+        },
+      });
+    } catch (error) {
+      throw previewStorageError(error, local);
+    }
   }
   if (["image/png", "image/webp", "image/jpeg", "image/avif"].includes(type)) {
     const img = sharp(bytes, { limitInputPixels: 40000000 }).rotate();

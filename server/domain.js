@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxGalleryItems } from "../shared/media.js";
 import {
   currencies,
   lineKey,
@@ -71,7 +72,7 @@ export const product = z
     categoryId: id.or(z.literal("")),
     tags,
     thumbnail: optionalImage,
-    mediaGallery: z.array(medium).max(24),
+    mediaGallery: z.array(medium).max(maxGalleryItems),
     featured: z.boolean(),
     available: z.boolean(),
     status: z.enum(["draft", "published", "archived"]),

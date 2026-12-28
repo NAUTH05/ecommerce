@@ -10,6 +10,9 @@
   --accent: #80e5f5;
   --surface: #17191f;
   --border: #292d36;
+  --motion-fast: 140ms;
+  --motion-base: 220ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 * {
   box-sizing: border-box;
@@ -163,13 +166,15 @@ hr {
   line-height: 1.5;
   min-height: 46px;
   transition:
-    background 0.2s,
-    transform 0.2s;
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    opacity var(--motion-fast) ease,
+    transform var(--motion-fast) var(--motion-ease);
 }
 .button:hover {
   background: #b2f1fa;
   color: #0c1518;
-  transform: translateY(-1px);
 }
 .button.secondary {
   background: #15181d88;
@@ -328,7 +333,9 @@ header {
   z-index: 40;
   background: #0c0d10eb;
   border-bottom: 1px solid #ffffff0e;
-  transition: background 0.2s;
+  transition:
+    background-color var(--motion-base) ease,
+    border-color var(--motion-base) ease;
   backdrop-filter: blur(16px);
 }
 header.scrolled {
@@ -370,7 +377,7 @@ header.scrolled {
 .bar > nav a.active {
   color: white;
 }
-.bar > nav a.active:after {
+.bar > nav a:after {
   content: "";
   position: absolute;
   height: 2px;
@@ -378,6 +385,15 @@ header.scrolled {
   background: var(--accent);
   bottom: 19px;
   left: calc(50% - 7px);
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition:
+    opacity var(--motion-fast) ease,
+    transform var(--motion-base) var(--motion-ease);
+}
+.bar > nav a.active:after {
+  opacity: 1;
+  transform: scaleX(1);
 }
 .actions {
   display: flex;
@@ -573,12 +589,11 @@ header.scrolled {
   gap: 22px;
   overflow: hidden;
   transition:
-    border-color 0.2s,
-    transform 0.2s;
+    border-color var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 .category-card:hover {
   border-color: #80e5f577;
-  transform: translateY(-3px);
 }
 .category-card > svg:first-child {
   color: #9baab8;
@@ -635,10 +650,7 @@ header.scrolled {
   height: 100%;
   width: 100%;
   object-fit: cover;
-  transition: transform 0.3s;
-}
-.card:hover .frame img {
-  transform: scale(1.035);
+  transition: transform 360ms var(--motion-ease);
 }
 .go {
   position: absolute;
@@ -653,10 +665,14 @@ header.scrolled {
   border: 1px solid #ffffff30;
   border-radius: 50%;
   opacity: 0;
-  transition: opacity 0.2s;
+  transform: translate(-3px, 3px);
+  transition:
+    opacity var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
-.card:hover .go {
+.card:focus-visible .go {
   opacity: 1;
+  transform: none;
 }
 .card-body {
   padding-top: 13px;
@@ -1994,22 +2010,130 @@ model-viewer {
 .error-boundary pre {
   white-space: pre-wrap;
 }
-.hero-content {
-  animation: reveal 0.35s both;
-}
 @keyframes pulse {
   to {
     opacity: 0.35;
   }
 }
-@keyframes reveal {
+/* Short entrances and interaction feedback keep artwork and controls stable. */
+.page-enter {
+  animation: content-enter 180ms ease-out;
+}
+.reveal-enter {
+  animation: section-enter 420ms var(--motion-ease);
+}
+.popup {
+  animation: panel-enter 180ms var(--motion-ease);
+  transform-origin: top right;
+}
+.editor-panel:not([hidden]),
+.faq details[open] > p,
+.notice {
+  animation: content-enter 180ms ease-out;
+}
+.lightbox[open],
+.lightbox[open]::backdrop {
+  animation: content-enter 160ms ease-out;
+}
+.bar > nav a,
+footer a,
+.text-link {
+  transition: color var(--motion-fast) ease;
+}
+.actions > button,
+.actions > a,
+.icon-button,
+.slider-controls button,
+.editor-tabs button,
+.thumbnails button {
+  transition:
+    color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    opacity var(--motion-fast) ease;
+}
+.actions > button,
+.actions > a {
+  border-radius: 4px;
+}
+.text-link > svg {
+  transition: transform var(--motion-base) var(--motion-ease);
+}
+.card .frame {
+  transition: border-color var(--motion-base) ease;
+}
+.card:focus-visible .frame {
+  border-color: var(--accent);
+}
+.button:not(:disabled):not([aria-disabled="true"]):active {
+  transform: translateY(0) scale(0.985);
+}
+@keyframes content-enter {
   from {
-    opacity: 0;
-    transform: translateY(8px);
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes section-enter {
+  from {
+    opacity: 0.6;
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+@keyframes panel-enter {
+  from {
+    opacity: 0.7;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .button:not(:disabled):not([aria-disabled="true"]):hover {
+    transform: translateY(-1px);
+  }
+  .category-card:hover {
+    transform: translateY(-2px);
+  }
+  .card:hover .frame {
+    border-color: #80e5f550;
+  }
+  .card:hover .frame img {
+    transform: scale(1.025);
+  }
+  .card:hover .go {
+    opacity: 1;
+    transform: none;
+  }
+  .text-link:hover > svg {
+    transform: translateX(2px);
+  }
+  .bar > nav a:hover:after {
+    opacity: 0.65;
+    transform: scaleX(1);
+  }
+  .actions > button:hover,
+  .actions > a:hover,
+  .icon-button:not(:disabled):not([aria-disabled="true"]):hover,
+  .slider-controls button:not(:disabled):hover {
+    background-color: #80e5f50d;
+    color: var(--accent);
+    border-color: #80e5f555;
+  }
+  .editor-tabs button:not(:disabled):hover {
+    background-color: #80e5f50d;
+    color: var(--accent);
+  }
+  .thumbnails button:hover {
+    border-color: #80e5f580;
   }
 }
 @media (min-width: 1700px) {
@@ -2083,6 +2207,7 @@ model-viewer {
   }
   .bar > nav.open {
     display: flex;
+    animation: panel-enter 180ms var(--motion-ease);
   }
   .bar > nav a {
     padding: 13px 0;
@@ -2632,10 +2757,21 @@ model-viewer {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+  .button:not(:disabled):not([aria-disabled="true"]):is(:hover, :active),
+  .category-card:hover,
+  .card:hover .frame img,
+  .text-link:hover > svg {
+    transform: none;
+  }
+  .card .go {
+    transform: none;
   }
 }
 .field {

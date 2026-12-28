@@ -45,7 +45,7 @@ Shipping, COD, physical quantities, stock mutations, sample catalog fallbacks an
 | Check | Result |
 | --- | --- |
 | npm test | 31 tests passed |
-| npm run test:integration | 30 grouped integration checks passed |
+| npm run test:integration | 34 grouped integration checks passed |
 | npm run build | Passed using the preserved client environment configuration |
 | npm run format:check | Passed |
 | npm audit --omit=dev | Zero reported vulnerabilities |
@@ -115,6 +115,16 @@ Verification uses generated two-frame GIFs in both local and emulator Firebase s
 
 The complete feature requires a frontend build and Node restart on the VPS. A fresh SSH attempt also timed out on port 22. Deployment remains blocked by remote connectivity.
 
+### Restrained interface motion
+
+Homepage sections below the initial viewport use a single IntersectionObserver and enter once with a 12-pixel movement over 420 milliseconds. The observer uses its asynchronous geometry entries and does not measure layout synchronously on startup. Initial viewport content and hero artwork render immediately. Content remains visible before observation, after animation and when the observer is unavailable. Focusing a section's control cancels its movement, and observed sections are released after their first entrance.
+
+Other routes use a short opacity-only entrance, preserving the geometry of sticky and fullscreen controls. Menus, editor panels, FAQ answers and the image dialog have brief entrance feedback. Fine-pointer hover adds a 2.5-percent image zoom and a one-pixel button lift. Touch layouts retain stable card images. No animation framework, scroll listener, parallax, autoplay carousel or continuous decorative animation was added. The existing loading indicator remains an activity signal.
+
+Reduced-motion preferences disable animations and transitions, including pseudo-elements and hover transforms. Switching that preference on while the homepage is open disconnects observation and clears active entrances. Browser regression checks cover timing, one-time behavior, keyboard focus, URL-filter input preservation, desktop and emulated touch interactions, reduced motion and missing-observer fallback. Physical-device frame-rate and cross-browser acceptance remain staging checks. No production product, account or order data was changed.
+
+The final rerun passed 31 unit tests, 34 integration groups, the production build and formatting checks. Local health checks returned HTTP 200. An SSH attempt to the VPS again timed out on port 22, so this interface update has not been deployed there. Local read-only checks also encountered existing missing preview files for some remotely uploaded artwork. This motion change does not copy those files from the VPS. Populated browser verification uses complete emulator fixtures.
+
 ## Measured performance
 
 Lighthouse 13.9.1 ran against the production-shaped Node server and local Firebase emulators using Chrome 159, default mobile emulation, simulated mobile network conditions and four-times CPU slowdown. This is a local populated fixture catalog measurement. It does not establish a score for the public VPS or future artwork.
@@ -127,12 +137,12 @@ Lighthouse 13.9.1 ran against the production-shaped Node server and local Fireba
 | SEO | 100 |
 | First contentful paint | 0.8 seconds |
 | Largest contentful paint | 3.0 seconds |
-| Total blocking time | 170 milliseconds |
+| Total blocking time | 180 milliseconds |
 | Cumulative layout shift | 0.001 |
 
-The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The product-editor and gallery regression run scored 94. The YouTube and animated-image regression run scored 92. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
+The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The product-editor and gallery regression run scored 94. The YouTube and animated-image regression run scored 92. The first motion regression measured 83 with 430 milliseconds of total blocking time. After removing synchronous startup geometry reads, the final motion regression measured 92 with 180 milliseconds of blocking time. Other local workload variation can also affect these measurements. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
 
-The main production JavaScript chunk is approximately 219.30 kB, or 73.69 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
+The main production JavaScript chunk is approximately 220.76 kB, or 74.10 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
 
 The full measurement is available as [Lighthouse JSON](../output/lighthouse-mobile.json) and [Lighthouse HTML](../output/lighthouse-mobile.html). Repeat the audit through the real HTTPS reverse proxy after launch. Larger artwork, catalog growth, network latency and hosting configuration can change these results.
 

@@ -1,7 +1,10 @@
 {
-  "date": "2026-12-28T22:19:37.295Z",
+  "date": "2026-12-28T23:06:58.938Z",
   "project": "demo-nauth",
   "checks": [
+    "restrained entrances run once, keep the hero immediate and preserve navigation and focus",
+    "reduced motion removes entrances, hover movement and pseudo-element transitions on desktop and touch screens",
+    "storefront content and links remain usable without IntersectionObserver",
     "browser registration, duplicate-email feedback, password reset and missing-profile recovery",
     "migration dry-run, repeated archival and guarded rollback",
     "supplied license renders as accessible headings, lists and safe links",
@@ -18,6 +21,7 @@
     "Firestore and Storage rules enforce direct-client boundaries",
     "transactional order rate limit survives requests with new retry keys",
     "accepted license text and version survive later policy changes",
+    "product hover feedback stays subtle and touch menus retain immediate interaction",
     "featured showcase supports button, keyboard and drag navigation",
     "product previews support arrows, keyboard, image dragging and lightbox navigation",
     "image expansion, zoom and explicitly loaded 3D preview",

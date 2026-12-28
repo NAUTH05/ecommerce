@@ -123,6 +123,256 @@ try {
       fullPage: true,
     });
     await check(
+      "restrained entrances run once, keep the hero immediate and preserve navigation and focus",
+      async () => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(base);
+        await page.locator(".home-page .faq").waitFor();
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+        assert.equal(
+          await page
+            .locator(".hero-content")
+            .evaluate((el) => getComputedStyle(el).animationName),
+          "none",
+        );
+        assert.ok(
+          await page
+            .locator("[data-reveal]")
+            .evaluateAll((sections) =>
+              sections.every((el) => getComputedStyle(el).opacity === "1"),
+            ),
+          "Offscreen content remains readable before its entrance",
+        );
+        await page.evaluate(() => {
+          window.motionEvents = [];
+          document.addEventListener("animationstart", (event) => {
+            const style = getComputedStyle(event.target);
+            window.motionEvents.push({
+              name: event.animationName,
+              faq: event.target.matches(".faq"),
+              duration: parseFloat(style.animationDuration),
+              iterations: style.animationIterationCount,
+            });
+          });
+        });
+        const faq = page.locator(".home-page .faq");
+        await faq.scrollIntoViewIfNeeded();
+        await page.waitForFunction(() =>
+          window.motionEvents.some((e) => e.faq && e.name === "section-enter"),
+        );
+        await page.waitForFunction(
+          () =>
+            !document.querySelector(".faq").classList.contains("reveal-enter"),
+        );
+        const entrance = await page.evaluate(() =>
+          window.motionEvents.find((e) => e.faq),
+        );
+        assert.ok(entrance.duration > 0 && entrance.duration <= 0.42);
+        assert.equal(entrance.iterations, "1");
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.waitForTimeout(100);
+        await faq.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(450);
+        assert.equal(
+          await page.evaluate(
+            () => window.motionEvents.filter((e) => e.faq).length,
+          ),
+          1,
+        );
+        const contact = faq.getByRole("link", { name: "Get in touch" });
+        await contact.focus();
+        assert.ok(
+          await contact.evaluate((el) => el === document.activeElement),
+        );
+        await page.keyboard.press("Enter");
+        await page.waitForURL(base + "/support");
+        await page.locator("main h1").waitFor();
+        assert.equal(
+          await page
+            .locator(".page-enter")
+            .evaluate((el) => getComputedStyle(el).animationDuration),
+          "0.18s",
+        );
+        assert.equal(
+          await page
+            .locator(".page-enter")
+            .evaluate((el) => getComputedStyle(el).transform),
+          "none",
+        );
+        await page.getByRole("button", { name: "Search", exact: true }).click();
+        assert.equal(
+          await page
+            .locator(".popup")
+            .evaluate((el) => getComputedStyle(el).animationName),
+          "panel-enter",
+        );
+        assert.ok(
+          await page
+            .getByRole("searchbox", { name: "Search assets" })
+            .evaluate((el) => el === document.activeElement),
+        );
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".popup").count(), 0);
+        await page
+          .getByRole("navigation", { name: "Main" })
+          .getByRole("link", { name: "Explore Assets" })
+          .click();
+        const search = page.getByRole("searchbox", {
+          name: "Search",
+          exact: true,
+        });
+        await search.fill("motion check");
+        assert.ok(await search.evaluate((el) => el === document.activeElement));
+        assert.equal(await search.inputValue(), "motion check");
+        await page.goto(base);
+        await page.locator(".home-page").waitFor();
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.locator(".faq").scrollIntoViewIfNeeded();
+        assert.equal(await page.locator(".reveal-enter").count(), 0);
+        assert.equal(
+          await page.evaluate(() => document.getAnimations().length),
+          0,
+        );
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+      },
+    );
+    await check(
+      "reduced motion removes entrances, hover movement and pseudo-element transitions on desktop and touch screens",
+      async () => {
+        for (const mobile of [false, true]) {
+          const context = await browser.newContext({
+            viewport: { width: mobile ? 375 : 1440, height: 900 },
+            reducedMotion: "reduce",
+            isMobile: mobile,
+            hasTouch: mobile,
+          });
+          const reduced = await context.newPage();
+          reduced.on("pageerror", (error) => errors.push(error.message));
+          try {
+            await reduced.goto(base);
+            await reduced.locator(".home-page").waitFor();
+            const button = reduced.locator(".hero .button").first();
+            await button.hover();
+            assert.deepEqual(
+              await button.evaluate((el) => {
+                const style = getComputedStyle(el);
+                return [
+                  style.animationName,
+                  style.transitionDuration,
+                  style.transform,
+                ];
+              }),
+              ["none", "0s", "none"],
+            );
+            await reduced.locator(".faq").scrollIntoViewIfNeeded();
+            await reduced.locator(".faq summary").first().click();
+            assert.equal(
+              await reduced
+                .locator(".faq details[open] > p")
+                .evaluate((el) => getComputedStyle(el).animationName),
+              "none",
+            );
+            await reduced
+              .getByRole("button", { name: "Search", exact: true })
+              .click();
+            assert.equal(
+              await reduced
+                .locator(".popup")
+                .evaluate((el) => getComputedStyle(el).animationName),
+              "none",
+            );
+            await reduced.keyboard.press("Escape");
+            if (mobile) {
+              await reduced
+                .getByRole("button", { name: "Menu", exact: true })
+                .click();
+              assert.equal(
+                await reduced
+                  .locator(".bar > nav")
+                  .evaluate((el) => getComputedStyle(el).animationName),
+                "none",
+              );
+            }
+            const nav = reduced.getByRole("navigation", { name: "Main" });
+            assert.equal(
+              await nav
+                .getByRole("link", { name: "Home", exact: true })
+                .evaluate(
+                  (el) => getComputedStyle(el, "::after").transitionDuration,
+                ),
+              "0s",
+            );
+            await nav.getByRole("link", { name: "Explore Assets" }).click();
+            await reduced.locator(".catalog").waitFor();
+            assert.equal(
+              await reduced
+                .locator(".page-content")
+                .evaluate((el) => getComputedStyle(el).animationName),
+              "none",
+            );
+            assert.equal(
+              await reduced.evaluate(() => document.getAnimations().length),
+              0,
+            );
+            assert.ok(
+              await reduced.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth + 1,
+              ),
+            );
+            await reduced.screenshot({
+              path:
+                output +
+                (mobile
+                  ? "/motion-reduced-mobile.png"
+                  : "/motion-reduced-desktop.png"),
+              fullPage: true,
+              animations: "disabled",
+            });
+          } finally {
+            await context.close();
+          }
+        }
+      },
+    );
+    await check(
+      "storefront content and links remain usable without IntersectionObserver",
+      async () => {
+        const context = await browser.newContext();
+        await context.addInitScript(() => {
+          delete window.IntersectionObserver;
+        });
+        const fallback = await context.newPage();
+        fallback.on("pageerror", (error) => errors.push(error.message));
+        try {
+          await fallback.goto(base);
+          await fallback.locator(".home-page").waitFor();
+          assert.ok(
+            await fallback.locator("[data-reveal]").evaluateAll((sections) =>
+              sections.every((el) => {
+                const style = getComputedStyle(el);
+                return style.opacity === "1" && style.transform === "none";
+              }),
+            ),
+          );
+          await fallback.locator(".faq").scrollIntoViewIfNeeded();
+          assert.equal(await fallback.locator(".reveal-enter").count(), 0);
+          await fallback
+            .locator(".faq")
+            .getByRole("link", { name: "Get in touch" })
+            .click();
+          await fallback.waitForURL(base + "/support");
+          await fallback.locator("main h1").waitFor();
+        } finally {
+          await context.close();
+        }
+      },
+    );
+    await check(
       "browser registration, duplicate-email feedback, password reset and missing-profile recovery",
       async () => {
         const email = "registration@example.test";
@@ -1011,6 +1261,80 @@ try {
       animations: "disabled",
       fullPage: true,
     });
+    await check(
+      "product hover feedback stays subtle and touch menus retain immediate interaction",
+      async () => {
+        const card = page.locator(".showcase-track .card").first(),
+          image = card.locator(".frame img");
+        await card.hover();
+        await page.waitForTimeout(450);
+        const feedback = await image.evaluate((el) => {
+          const style = getComputedStyle(el),
+            matrix = new DOMMatrixReadOnly(style.transform);
+          return {
+            scale: matrix.a,
+            duration: parseFloat(style.transitionDuration),
+          };
+        });
+        assert.ok(feedback.scale > 1 && feedback.scale <= 1.026);
+        assert.ok(feedback.duration <= 0.36);
+        assert.equal(
+          await card
+            .locator(".go")
+            .evaluate((el) => getComputedStyle(el).opacity),
+          "1",
+        );
+        await page.screenshot({
+          path: output + "/motion-feedback-desktop.png",
+          animations: "disabled",
+        });
+        const context = await browser.newContext({
+          viewport: { width: 375, height: 900 },
+          isMobile: true,
+          hasTouch: true,
+        });
+        const touch = await context.newPage();
+        touch.on("pageerror", (error) => errors.push(error.message));
+        try {
+          await touch.goto(base);
+          await touch.locator(".home-page").waitFor();
+          const menu = touch.getByRole("button", { name: "Menu", exact: true });
+          await menu.tap();
+          assert.equal(await menu.getAttribute("aria-expanded"), "true");
+          assert.equal(
+            await touch
+              .locator(".bar > nav")
+              .evaluate((el) => getComputedStyle(el).animationName),
+            "panel-enter",
+          );
+          await touch.screenshot({
+            path: output + "/motion-menu-mobile.png",
+            animations: "disabled",
+          });
+          await touch
+            .getByRole("navigation", { name: "Main" })
+            .getByRole("link", { name: "Explore Assets" })
+            .tap();
+          await touch.locator(".catalog").waitFor();
+          assert.equal(await menu.getAttribute("aria-expanded"), "false");
+          const image = touch.locator(".grid .card .frame img").first();
+          await image.hover();
+          assert.equal(
+            await image.evaluate((el) => getComputedStyle(el).transform),
+            "none",
+          );
+          assert.ok(
+            await touch.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+          );
+        } finally {
+          await context.close();
+        }
+        await page.goto(base);
+        await page.getByRole("region", { name: "Featured assets" }).waitFor();
+      },
+    );
     await check(
       "featured showcase supports button, keyboard and drag navigation",
       async () => {

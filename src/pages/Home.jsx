@@ -15,6 +15,7 @@ import { assetPath, byIds } from "../../shared/store";
 import { heroSizes } from "../../shared/media";
 import { Art, Heading, Grid, StartingPrice } from "../components/UI";
 import Showcase from "../components/Showcase";
+import Reveal from "../components/Reveal";
 const icons = { Box, Headphones, Feather, Layers, Sparkles, Wrench };
 export const guide = [
   "Discover an asset",
@@ -34,7 +35,7 @@ export default function Home() {
     ? byIds(collections, s.collectionIds)
     : collections.filter((c) => c.featured);
   return (
-    <>
+    <Reveal>
       <section className={"hero " + (hero ? "has-product" : "")}>
         <div className="hero-art">
           <Art
@@ -95,7 +96,7 @@ export default function Home() {
           )}
         </div>
       </section>
-      <section className="wrap section">
+      <section className="wrap section" data-reveal>
         <Heading
           tag="THE STUDIO SELECTION"
           action={
@@ -132,7 +133,7 @@ export default function Home() {
           </div>
         )}
       </section>
-      <section className="wrap section category-section">
+      <section className="wrap section category-section" data-reveal>
         <Heading tag="FIND YOUR NEXT IDEA">Explore by category.</Heading>
         {categories.length ? (
           <div className="category-grid">
@@ -161,7 +162,7 @@ export default function Home() {
           </p>
         )}
       </section>
-      <section className="wrap section">
+      <section className="wrap section" data-reveal>
         <Heading
           tag="FRESH FROM THE WORKSPACE"
           action={
@@ -175,7 +176,7 @@ export default function Home() {
         <Grid items={products.slice(0, 8)} />
       </section>
       {groups.length > 0 && (
-        <section className="wrap section">
+        <section className="wrap section" data-reveal>
           <Heading
             tag="BETTER TOGETHER"
             action={
@@ -204,7 +205,7 @@ export default function Home() {
           </div>
         </section>
       )}
-      <section className="wrap section about-strip">
+      <section className="wrap section about-strip" data-reveal>
         <div className="about-symbol">
           <img src="/mark.svg" alt="" />
         </div>
@@ -224,7 +225,7 @@ export default function Home() {
           </Link>
         </div>
       </section>
-      <section className="wrap section">
+      <section className="wrap section" data-reveal>
         <Heading tag="FROM DISCOVERY TO YOUR WORLD">
           Your next creation starts here.
         </Heading>
@@ -241,7 +242,7 @@ export default function Home() {
           Online payment is not collected on this website.
         </p>
       </section>
-      <section className="wrap section faq">
+      <section className="wrap section faq" data-reveal>
         <Heading
           tag="A FEW THINGS TO KNOW"
           action={
@@ -284,6 +285,6 @@ export default function Home() {
           </details>
         ))}
       </section>
-    </>
+    </Reveal>
   );
 }

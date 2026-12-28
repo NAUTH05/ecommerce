@@ -245,63 +245,70 @@ export default function App() {
           ) : store.loading ? (
             <Loading />
           ) : (
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/products" element={<Catalog />} />
-              <Route
-                path="/products/:slug"
-                element={<Detail key={pathname} />}
-              />
-              {[
-                "collections",
-                "collections/:id",
-                "about",
-                "support",
-                "policies/:policy",
-              ].map((p) => (
-                <Route key={p} path={p} element={<Information />} />
-              ))}
-              {["login", "register", "reset"].map((p) => (
+            <div
+              key={pathname}
+              className={
+                pathname === "/" ? "page-content" : "page-content page-enter"
+              }
+            >
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/products" element={<Catalog />} />
                 <Route
-                  key={p}
-                  path={p}
-                  element={<Account key={p} mode={p} />}
+                  path="/products/:slug"
+                  element={<Detail key={pathname} />}
                 />
-              ))}
-              <Route
-                path="profile"
-                element={
-                  <Protected>
-                    <Account mode="profile" />
-                  </Protected>
-                }
-              />
-              <Route path="cart" element={<Orders mode="cart" />} />
-              {["orders", "checkout", "orders/:id"].map((p) => (
+                {[
+                  "collections",
+                  "collections/:id",
+                  "about",
+                  "support",
+                  "policies/:policy",
+                ].map((p) => (
+                  <Route key={p} path={p} element={<Information />} />
+                ))}
+                {["login", "register", "reset"].map((p) => (
+                  <Route
+                    key={p}
+                    path={p}
+                    element={<Account key={p} mode={p} />}
+                  />
+                ))}
                 <Route
-                  key={p}
-                  path={p}
+                  path="profile"
                   element={
                     <Protected>
-                      <Orders mode={p} />
+                      <Account mode="profile" />
                     </Protected>
                   }
                 />
-              ))}
-              <Route
-                path="admin/*"
-                element={
-                  <Protected admin>
-                    <AdminFlow />
-                  </Protected>
-                }
-              />
-              <Route
-                path="forbidden"
-                element={<Missing title="Permission denied" />}
-              />
-              <Route path="*" element={<Missing />} />
-            </Routes>
+                <Route path="cart" element={<Orders mode="cart" />} />
+                {["orders", "checkout", "orders/:id"].map((p) => (
+                  <Route
+                    key={p}
+                    path={p}
+                    element={
+                      <Protected>
+                        <Orders mode={p} />
+                      </Protected>
+                    }
+                  />
+                ))}
+                <Route
+                  path="admin/*"
+                  element={
+                    <Protected admin>
+                      <AdminFlow />
+                    </Protected>
+                  }
+                />
+                <Route
+                  path="forbidden"
+                  element={<Missing title="Permission denied" />}
+                />
+                <Route path="*" element={<Missing />} />
+              </Routes>
+            </div>
           )}
         </Suspense>
       </main>

@@ -1336,21 +1336,282 @@ try {
       },
     );
     await check(
-      "featured showcase supports button, keyboard and drag navigation",
+      "featured controls animate intermediate frames, align cards and handle rapid reversal",
       async () => {
+        await page.setViewportSize({ width: 768, height: 900 });
         const track = page.getByRole("region", { name: "Featured assets" });
-        await page.getByRole("button", { name: "Next featured asset" }).click();
-        await page.waitForTimeout(500);
-        assert.ok((await track.evaluate((e) => e.scrollLeft)) > 0);
+        await track.scrollIntoViewIfNeeded();
+        async function capture(event, action) {
+          await track.evaluate((element, event) => {
+            window.carouselFrames = [];
+            window.carouselFinished = false;
+            element.parentElement.addEventListener(
+              event,
+              () => {
+                const started = performance.now();
+                const sample = () => {
+                  window.carouselFrames.push(element.scrollLeft);
+                  if (performance.now() - started < 470)
+                    requestAnimationFrame(sample);
+                  else window.carouselFinished = true;
+                };
+                sample();
+              },
+              { capture: true, once: true },
+            );
+          }, event);
+          await action();
+          await page.waitForFunction(() => window.carouselFinished);
+          const frames = await page.evaluate(() => window.carouselFrames),
+            first = frames[0],
+            last = frames.at(-1),
+            low = Math.min(first, last),
+            high = Math.max(first, last);
+          assert.ok(
+            new Set(frames.filter((x) => x > low + 2 && x < high - 2)).size >=
+              4,
+            "Scrolling must render multiple intermediate positions",
+          );
+          assert.ok(
+            frames.every(
+              (x, i) =>
+                !i ||
+                (last > first
+                  ? x >= frames[i - 1] - 1
+                  : x <= frames[i - 1] + 1),
+            ),
+            "An uninterrupted slide must move consistently toward its target",
+          );
+          assert.equal(await track.getAttribute("data-scrolling"), null);
+          return last;
+        }
+        const next = page.getByRole("button", { name: "Next featured asset" }),
+          previous = page.getByRole("button", {
+            name: "Previous featured asset",
+          }),
+          step = await track.evaluate(
+            (el) => el.children[1].offsetLeft - el.children[0].offsetLeft,
+          );
+        assert.ok(
+          Math.abs((await capture("click", () => next.click())) - step) < 2,
+        );
+        await track.focus();
+        assert.ok(
+          (await capture("keydown", () => page.keyboard.press("ArrowLeft"))) <
+            2,
+        );
+        // Repeated presses advance from the pending destination.
+        await next.evaluate((button) => {
+          button.click();
+          button.click();
+        });
+        await page.waitForFunction(
+          () =>
+            !document
+              .querySelector(".showcase-track")
+              .hasAttribute("data-scrolling"),
+        );
+        assert.ok(
+          Math.abs((await track.evaluate((el) => el.scrollLeft)) - step * 2) <
+            2,
+        );
+        await next.click();
+        await page.waitForTimeout(70);
+        await previous.click();
+        await page.waitForFunction(
+          () =>
+            !document
+              .querySelector(".showcase-track")
+              .hasAttribute("data-scrolling"),
+        );
+        assert.ok(
+          Math.abs((await track.evaluate((el) => el.scrollLeft)) - step * 2) <
+            2,
+        );
         await track.focus();
         await page.keyboard.press("ArrowLeft");
-        await page.waitForTimeout(500);
+        await page.keyboard.press("ArrowLeft");
+        await page.waitForFunction(
+          () =>
+            !document
+              .querySelector(".showcase-track")
+              .hasAttribute("data-scrolling"),
+        );
         const box = await track.boundingBox();
+        await page.mouse.move(box.x + box.width * 0.6, box.y + 60);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * 0.6 - 130, box.y + 60, {
+          steps: 8,
+        });
+        const dragged = await track.evaluate((el) => el.scrollLeft);
+        assert.ok(
+          Math.abs(dragged - 130) < 3,
+          "Mouse dragging must follow the pointer without snapping",
+        );
+        assert.ok((await capture("pointerup", () => page.mouse.up())) < 2);
+        assert.equal(new URL(page.url()).pathname, "/");
+        assert.equal(await track.getAttribute("data-dragging"), null);
+        // A deliberate drag settles to the adjacent card and never opens it.
         await page.mouse.move(box.x + box.width * 0.8, box.y + 60);
         await page.mouse.down();
-        await page.mouse.move(box.x + 50, box.y + 60, { steps: 15 });
+        await page.mouse.move(
+          box.x + box.width * 0.8 - step * 0.7,
+          box.y + 60,
+          { steps: 12 },
+        );
+        assert.ok(
+          Math.abs((await capture("pointerup", () => page.mouse.up())) - step) <
+            2,
+        );
+        assert.equal(new URL(page.url()).pathname, "/");
+      },
+    );
+    await check(
+      "carousel motion can be interrupted and respects live reduced-motion preferences",
+      async () => {
+        const track = page.getByRole("region", { name: "Featured assets" }),
+          next = page.getByRole("button", { name: "Next featured asset" });
+        await page.getByRole("button", { name: "Next featured asset" }).click();
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.waitForFunction(
+          () =>
+            !document
+              .querySelector(".showcase-track")
+              .hasAttribute("data-scrolling"),
+        );
+        const before = await track.evaluate((el) => el.scrollLeft);
+        await next.click();
+        assert.ok((await track.evaluate((el) => el.scrollLeft)) > before);
+        assert.equal(await track.getAttribute("data-scrolling"), null);
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page
+          .getByRole("button", { name: "Previous featured asset" })
+          .click();
+        await page.waitForTimeout(60);
+        const box = await track.boundingBox();
+        await page.mouse.move(box.x + box.width * 0.5, box.y + 60);
+        await page.mouse.down();
+        assert.equal(await track.getAttribute("data-scrolling"), null);
+        await page.mouse.move(box.x + box.width * 0.5 - 60, box.y + 60, {
+          steps: 6,
+        });
+        await track.dispatchEvent("pointercancel", {
+          pointerId: 1,
+          pointerType: "mouse",
+        });
         await page.mouse.up();
-        assert.ok((await track.evaluate((e) => e.scrollLeft)) > 0);
+        assert.equal(await track.getAttribute("data-dragging"), null);
+        await page.waitForFunction(
+          () =>
+            !document
+              .querySelector(".showcase-track")
+              .hasAttribute("data-scrolling"),
+        );
+        assert.equal(
+          await track.evaluate((el) => getComputedStyle(el).scrollSnapType),
+          "x mandatory",
+        );
+        await page
+          .getByRole("button", { name: "Previous featured asset" })
+          .click();
+        await track.dispatchEvent("wheel", { deltaX: 40 });
+        assert.equal(await track.getAttribute("data-scrolling"), null);
+        await track.focus();
+        await page.keyboard.press("ArrowLeft");
+        await page.setViewportSize({ width: 750, height: 900 });
+        await page.waitForFunction(
+          () =>
+            !document
+              .querySelector(".showcase-track")
+              .hasAttribute("data-scrolling"),
+        );
+        assert.equal(await track.getAttribute("data-dragging"), null);
+        const element = await track.elementHandle();
+        await track.focus();
+        await page.keyboard.press("ArrowRight");
+        await page
+          .getByRole("link", { name: "Explore all assets", exact: true })
+          .click();
+        await page.waitForURL(base + "/products");
+        await page
+          .getByRole("heading", { name: "Make it your world." })
+          .waitFor();
+        await page.waitForFunction(
+          (el) => !el.hasAttribute("data-scrolling"),
+          element,
+        );
+        assert.equal(
+          await element.evaluate((el) => el.hasAttribute("data-scrolling")),
+          false,
+        );
+        await element.dispose();
+      },
+    );
+    await check(
+      "mobile carousel keeps native swiping and animated arrow controls",
+      async () => {
+        const context = await browser.newContext({
+          viewport: { width: 375, height: 812 },
+          isMobile: true,
+          hasTouch: true,
+          reducedMotion: "no-preference",
+        });
+        try {
+          const mobile = await context.newPage();
+          await mobile.goto(base);
+          const track = mobile.getByRole("region", { name: "Featured assets" });
+          await track.scrollIntoViewIfNeeded();
+          await mobile
+            .getByRole("button", { name: "Next featured asset" })
+            .tap();
+          assert.equal(await track.getAttribute("data-scrolling"), "");
+          await mobile.waitForFunction(
+            () =>
+              !document
+                .querySelector(".showcase-track")
+                .hasAttribute("data-scrolling"),
+          );
+          const before = await track.evaluate((el) => el.scrollLeft),
+            box = await track.boundingBox(),
+            client = await context.newCDPSession(mobile),
+            y = box.y + 60,
+            x = box.x + box.width * 0.85;
+          await client.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [{ x, y }],
+          });
+          for (let i = 1; i <= 12; i++) {
+            await client.send("Input.dispatchTouchEvent", {
+              type: "touchMove",
+              touchPoints: [{ x: x - i * 19, y }],
+            });
+            await mobile.waitForTimeout(16);
+          }
+          await client.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+          await mobile.waitForTimeout(750);
+          assert.ok(
+            (await track.evaluate((el) => el.scrollLeft)) > before + 50,
+          );
+          assert.equal(await track.getAttribute("data-dragging"), null);
+          assert.equal(
+            await track.evaluate((el) => getComputedStyle(el).touchAction),
+            "pan-x pan-y",
+          );
+          assert.ok(
+            await mobile.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+          );
+          await mobile.screenshot({
+            path: output + "/carousel-mobile.png",
+            animations: "disabled",
+          });
+        } finally {
+          await context.close();
+        }
       },
     );
     for (const width of [375, 768, 1024, 1440]) {
@@ -1399,12 +1660,36 @@ try {
           "2 / 3",
         );
         assert.equal(await page.locator("model-viewer").count(), 0);
+        await main.evaluate((element) => {
+          window.previewFrames = [];
+          element.addEventListener("animationstart", (event) => {
+            if (event.animationName !== "preview-enter") return;
+            const image = event.target,
+              started = performance.now();
+            const sample = () => {
+              window.previewFrames.push(
+                Number(getComputedStyle(image).opacity),
+              );
+              if (performance.now() - started < 320)
+                requestAnimationFrame(sample);
+            };
+            sample();
+          });
+        });
         await gallery
           .getByRole("button", { name: "Next thumbnail", exact: true })
           .click();
         assert.equal(
           await gallery.locator(".gallery-count").innerText(),
           "3 / 3",
+        );
+        await page.waitForTimeout(350);
+        assert.ok(
+          await page.evaluate(
+            () =>
+              new Set(window.previewFrames.filter((x) => x > 0.65 && x < 0.99))
+                .size >= 3,
+          ),
         );
         await main.focus();
         await page.keyboard.press("ArrowLeft");
@@ -1423,6 +1708,15 @@ try {
           box.x + box.width * 0.3,
           box.y + box.height * 0.4,
           { steps: 12 },
+        );
+        assert.ok(
+          await main
+            .locator("img")
+            .evaluate(
+              (image) =>
+                new DOMMatrixReadOnly(getComputedStyle(image).transform).m41 <
+                -10,
+            ),
         );
         await page.mouse.up();
         assert.equal(
@@ -1456,6 +1750,29 @@ try {
             .evaluate((e) => getComputedStyle(e).scrollbarWidth),
           "none",
         );
+      },
+    );
+    await check(
+      "product image transitions respect reduced motion and regular card clicks still navigate",
+      async () => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page
+          .getByRole("button", { name: "Preview 3", exact: true })
+          .click();
+        assert.equal(
+          await page
+            .locator(".gallery-main > img")
+            .evaluate((image) => getComputedStyle(image).animationName),
+          "none",
+        );
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.goto(base);
+        await page.locator(".showcase-track .card").first().click();
+        await page.waitForURL(/\/products\/fixture-/);
+        await page.goto(base + "/products/fixture-0");
+        await page
+          .getByRole("heading", { name: "Ribbon Study / 01" })
+          .waitFor();
       },
     );
     await check(

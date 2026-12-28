@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed instant horizontal-showcase jumps with frame-based eased scrolling, one-card arrow steps and continuous mouse dragging followed by animated alignment. Rapid navigation replaces the current destination safely. Added directional product-image transitions and thumbnail scrolling. Native touch swiping and reduced-motion preferences remain supported.
 - Added restrained one-time homepage section entrances, short page and menu fades, subtle desktop card and button feedback, and editor-tab, FAQ and image-dialog entrances. The hero stays immediate, touch controls avoid hover movement, reduced-motion preferences disable decorative movement and content remains visible without IntersectionObserver. No animation dependency was added.
 - Added validated YouTube watch, share and Shorts links to product galleries, with drag ordering, click-to-load players, a Watch on YouTube fallback and a narrowly scoped frame policy. Added direct GIF uploads and preserved animation timing and loops in all responsive WebP variants.
 - Split product setup into five accessible tabs with Next/Back controls, retained form state and a review checklist. Added direct currency inputs, explicit No surcharge actions and calculated edition/license customer prices. The API prevents publishing editions without a configured allowed license while retaining read access to older published listings.

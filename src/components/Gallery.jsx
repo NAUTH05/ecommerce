@@ -12,12 +12,14 @@ import {
 } from "lucide-react";
 import { Art } from "./UI";
 import { youtubeEmbedUrl, youtubeUrl } from "../../shared/media";
+import useScrollMotion from "./useScrollMotion";
 const Model = lazy(() => import("./Model"));
 export default function Gallery({ product }) {
   const media = product.mediaGallery.length
     ? product.mediaGallery
     : [{ type: "image", url: product.thumbnail }];
   const [index, set] = useState(0),
+    [direction, setDirection] = useState(0),
     [zoom, setZoom] = useState(false),
     [model, loadModel] = useState(false),
     [youtube, loadYouTube] = useState(""),
@@ -27,6 +29,7 @@ export default function Gallery({ product }) {
     gesture = useRef(),
     selectedIndex = Math.min(index, media.length - 1),
     selected = media[selectedIndex];
+  const { scrollTo } = useScrollMotion(track);
   useEffect(() => {
     const strip = track.current,
       button = strip?.children[selectedIndex];
@@ -36,15 +39,12 @@ export default function Gallery({ product }) {
       left < strip.scrollLeft ||
       left + button.offsetWidth > strip.scrollLeft + strip.clientWidth
     )
-      strip.scrollTo({
-        left: left - (strip.clientWidth - button.offsetWidth) / 2,
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "instant"
-          : "smooth",
-      });
-  }, [selectedIndex, media.length]);
+      scrollTo(left - (strip.clientWidth - button.offsetWidth) / 2);
+  }, [selectedIndex, media.length, scrollTo]);
   function choose(i) {
-    set(Math.max(0, Math.min(i, media.length - 1)));
+    const next = Math.max(0, Math.min(i, media.length - 1));
+    if (next !== selectedIndex) setDirection(Math.sign(next - selectedIndex));
+    set(next);
     loadModel(false);
     loadYouTube("");
     setZoom(false);
@@ -90,26 +90,45 @@ export default function Gallery({ product }) {
   }
   function pointerUp(event) {
     const start = gesture.current;
-    gesture.current = null;
+    resetDrag(event);
     if (!start || start.id !== event.pointerId) return;
     const dx = event.clientX - start.x,
       dy = event.clientY - start.y;
     if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.3)
       move(dx < 0 ? 1 : -1, open);
   }
+  function resetDrag(event) {
+    gesture.current = null;
+    event.currentTarget.removeAttribute("data-dragging");
+    const image = event.currentTarget.querySelector(":scope > img");
+    if (image) image.style.transform = "";
+  }
   const dragProps = {
     onPointerDown: pointerDown,
+    onPointerMove: (event) => {
+      const start = gesture.current;
+      if (!start || start.id !== event.pointerId) return;
+      const dx = event.clientX - start.x,
+        dy = event.clientY - start.y;
+      if (Math.abs(dx) < 7 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      const image = event.currentTarget.querySelector(":scope > img");
+      if (!image) return;
+      event.currentTarget.setAttribute("data-dragging", "");
+      image.style.transform = `translateX(${Math.max(-90, Math.min(90, dx * 0.4))}px)`;
+    },
     onPointerUp: pointerUp,
-    onPointerCancel: () => {
-      gesture.current = null;
-    },
-    onLostPointerCapture: () => {
-      gesture.current = null;
-    },
+    onPointerCancel: resetDrag,
+    onLostPointerCapture: resetDrag,
+  };
+  const imageMotion = {
+    className: direction ? "preview-enter" : undefined,
+    style: { "--preview-offset": `${direction * 24}px` },
   };
   const visual =
     selected.type === "image" ? (
       <Art
+        key={selected.url}
+        {...imageMotion}
         src={selected.url}
         alt={product.title + " preview " + (selectedIndex + 1)}
         eager
@@ -332,6 +351,8 @@ export default function Gallery({ product }) {
         >
           {selected.type === "image" && (
             <Art
+              key={selected.url}
+              {...imageMotion}
               src={selected.url}
               alt={product.title + " preview " + (selectedIndex + 1)}
               eager

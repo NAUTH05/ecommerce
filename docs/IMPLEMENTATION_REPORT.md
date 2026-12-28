@@ -125,24 +125,36 @@ Reduced-motion preferences disable animations and transitions, including pseudo-
 
 The final rerun passed 31 unit tests, 34 integration groups, the production build and formatting checks. Local health checks returned HTTP 200. An SSH attempt to the VPS again timed out on port 22, so this interface update has not been deployed there. Local read-only checks also encountered existing missing preview files for some remotely uploaded artwork. This motion change does not copy those files from the VPS. Populated browser verification uses complete emulator fixtures.
 
+### Horizontal carousel motion correction
+
+A read-only public-site check after the creator's VPS update confirmed that index-BD4mS2cA.js and index-CfifM-J6.css matched the preceding motion build. HTML used no-store caching. A browser frame trace still showed an immediate jump between the initial and final carousel positions while prefers-reduced-motion was false. The controls depended on native smooth scrolling, and mouse dragging retained mandatory CSS scroll snapping. The earlier carousel test checked only the final scroll offset and did not detect missing intermediate movement.
+
+Carousel controls now animate scrollLeft over 360 milliseconds with cubic easing. Snap alignment is suspended during animation and mouse dragging, then restored at the aligned destination. Each arrow advances to the next card, repeated presses use the pending destination and reversing direction cancels the previous animation. Dragging follows pointer distance and settles to the nearest card after release. Pointer cancellation clears drag state, and dragging cannot open a product link. Touch swiping stays native. Wheel input, touch input, resizing, unmounting and a live reduced-motion change interrupt or finish active motion.
+
+Product images use a short 280-millisecond directional entrance when selected through arrows, thumbnails or swipes. An image also follows horizontal dragging with restrained displacement and returns smoothly after a short gesture. Thumbnail auto-scrolling shares the controlled scrolling implementation. Video, YouTube and model previews retain their explicit loading behavior. Reduced-motion preferences continue to disable automatic movement and decorative transitions.
+
+This correction changes interface behavior only. It does not update production products, accounts, media files or orders. The SSH connection to store.nauthdev.click again timed out on port 22, so deployment requires the existing VPS release procedure. Local preview files missing from earlier remote uploads remain a separate local-data limitation. Browser regression uses complete emulator fixtures.
+
+The correction passed 31 unit tests, 37 integration groups, the production build and formatting checks. Carousel tests now verify intermediate positions, card alignment, short and long drags, rapid presses, reversal, pointer cancellation, wheel interruption, resizing, route cleanup, native touch swipes and live reduced-motion changes. Product-image tests verify intermediate opacity, drag feedback and retained click navigation. Browser verification used Chromium and emulated touch input. Physical-device and other-browser checks remain staging work.
+
 ## Measured performance
 
 Lighthouse 13.9.1 ran against the production-shaped Node server and local Firebase emulators using Chrome 159, default mobile emulation, simulated mobile network conditions and four-times CPU slowdown. This is a local populated fixture catalog measurement. It does not establish a score for the public VPS or future artwork.
 
 | Category or metric | Result |
 | --- | --- |
-| Performance | 92 |
+| Performance | 94 |
 | Accessibility | 100 |
 | Best practices | 100 |
 | SEO | 100 |
 | First contentful paint | 0.8 seconds |
 | Largest contentful paint | 3.0 seconds |
-| Total blocking time | 180 milliseconds |
+| Total blocking time | 70 milliseconds |
 | Cumulative layout shift | 0.001 |
 
-The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The product-editor and gallery regression run scored 94. The YouTube and animated-image regression run scored 92. The first motion regression measured 83 with 430 milliseconds of total blocking time. After removing synchronous startup geometry reads, the final motion regression measured 92 with 180 milliseconds of blocking time. Other local workload variation can also affect these measurements. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
+The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The product-editor and gallery regression run scored 94. The YouTube and animated-image regression run scored 92. The first motion regression measured 83 with 430 milliseconds of total blocking time. After removing synchronous startup geometry reads, the final motion regression measured 92 with 180 milliseconds of blocking time. The carousel correction measured 94 with 70 milliseconds of blocking time. Other local workload variation can also affect these measurements. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
 
-The main production JavaScript chunk is approximately 220.76 kB, or 74.10 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
+The main production JavaScript chunk is approximately 222.94 kB, or 74.75 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
 
 The full measurement is available as [Lighthouse JSON](../output/lighthouse-mobile.json) and [Lighthouse HTML](../output/lighthouse-mobile.html). Repeat the audit through the real HTTPS reverse proxy after launch. Larger artwork, catalog growth, network latency and hosting configuration can change these results.
 

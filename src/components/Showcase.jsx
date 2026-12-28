@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Card } from "./UI";
+import useScrollMotion from "./useScrollMotion";
 export default function Showcase({ products }) {
   const track = useRef(),
     drag = useRef(),
+    suppressClick = useRef(false),
     [position, setPosition] = useState(0),
     [end, setEnd] = useState(true);
+  const { scrollTo, cancel, destination } = useScrollMotion(track);
   useEffect(() => {
     const t = track.current;
     if (!t) return;
@@ -23,13 +26,43 @@ export default function Showcase({ products }) {
       t.removeEventListener("scroll", update);
     };
   }, [products]);
-  const move = (direction) =>
-    track.current.scrollBy({
-      left: direction * track.current.clientWidth * 0.82,
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-    });
+  function stops() {
+    const element = track.current,
+      max = Math.max(0, element.scrollWidth - element.clientWidth),
+      first = element.firstElementChild?.offsetLeft || 0;
+    return [
+      ...new Set([
+        0,
+        ...Array.from(element.children, (card) =>
+          Math.min(max, card.offsetLeft - first),
+        ),
+        max,
+      ]),
+    ];
+  }
+  function move(direction) {
+    const points = stops(),
+      current = destination();
+    scrollTo(
+      direction > 0
+        ? (points.find((left) => left > current + 2) ?? points.at(-1))
+        : (points.findLast((left) => left < current - 2) ?? 0),
+    );
+  }
+  function release(event) {
+    const current = drag.current;
+    if (!current || current.id !== event.pointerId) return;
+    drag.current = undefined;
+    suppressClick.current = current.moved;
+    const left = event.currentTarget.scrollLeft,
+      nearest = stops().reduce((a, b) =>
+        Math.abs(b - left) < Math.abs(a - left) ? b : a,
+      );
+    scrollTo(nearest);
+    event.currentTarget.removeAttribute("data-dragging");
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+  }
   return (
     <div className="showcase">
       <div
@@ -46,33 +79,38 @@ export default function Showcase({ products }) {
           }
         }}
         onPointerDown={(e) => {
-          if (e.pointerType === "mouse" && e.button === 0)
-            drag.current = {
-              start: e.clientX,
-              left: e.currentTarget.scrollLeft,
-              moved: false,
-            };
+          if (e.pointerType !== "mouse" || e.button !== 0 || !e.isPrimary)
+            return;
+          e.currentTarget.setAttribute("data-dragging", "");
+          cancel();
+          suppressClick.current = false;
+          drag.current = {
+            id: e.pointerId,
+            start: e.clientX,
+            left: e.currentTarget.scrollLeft,
+            moved: false,
+          };
         }}
         onPointerMove={(e) => {
           const d = drag.current;
-          if (!d) return;
-          if (Math.abs(d.start - e.clientX) > 7) {
+          if (!d || d.id !== e.pointerId) return;
+          if (d.moved || Math.abs(d.start - e.clientX) > 7) {
+            e.preventDefault();
             d.moved = true;
             e.currentTarget.setPointerCapture(e.pointerId);
             e.currentTarget.scrollLeft = d.left + d.start - e.clientX;
           }
         }}
-        onPointerUp={() => {
-          if (drag.current)
-            setTimeout(() => {
-              drag.current = null;
-            }, 0);
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
+        onPointerUp={release}
+        onPointerCancel={release}
+        onLostPointerCapture={release}
+        onPointerLeave={(event) => {
+          if (!event.currentTarget.hasPointerCapture(event.pointerId))
+            release(event);
         }}
         onClickCapture={(e) => {
-          if (drag.current?.moved) {
+          if (suppressClick.current && e.detail > 0) {
+            suppressClick.current = false;
             e.preventDefault();
             e.stopPropagation();
           }

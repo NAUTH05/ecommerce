@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-28T23:06:58.938Z",
+  "date": "2026-12-28T23:52:53.921Z",
   "project": "demo-nauth",
   "checks": [
     "restrained entrances run once, keep the hero immediate and preserve navigation and focus",
@@ -22,8 +22,11 @@
     "transactional order rate limit survives requests with new retry keys",
     "accepted license text and version survive later policy changes",
     "product hover feedback stays subtle and touch menus retain immediate interaction",
-    "featured showcase supports button, keyboard and drag navigation",
+    "featured controls animate intermediate frames, align cards and handle rapid reversal",
+    "carousel motion can be interrupted and respects live reduced-motion preferences",
+    "mobile carousel keeps native swiping and animated arrow controls",
     "product previews support arrows, keyboard, image dragging and lightbox navigation",
+    "product image transitions respect reduced motion and regular card clicks still navigate",
     "image expansion, zoom and explicitly loaded 3D preview",
     "checkout requests renewed agreement after a settings revision changes",
     "admin license presets keep prices unset and Studio licensing inquiry-only",
@@ -39,7 +42,7 @@
   ],
   "screenshots": "output/playwright",
   "lighthouse": {
-    "performance": 92,
+    "performance": 94,
     "accessibility": 100,
     "best-practices": 100,
     "seo": 100

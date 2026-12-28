@@ -1,5 +1,11 @@
 import { pageInfo, pages } from "../shared/pages.js";
-import { major, orderable, assetPath, policies } from "../shared/store.js";
+import {
+  major,
+  orderable,
+  assetPath,
+  policies,
+  prices,
+} from "../shared/store.js";
 import { heroSizes, imageSources, previewUrl } from "../shared/media.js";
 const escape = (s) =>
   String(s)
@@ -39,13 +45,35 @@ export function renderPage(html, origin, path, catalog) {
     path === "/" || product
       ? `<link rel="preload" as="image" href="${escape(previewUrl(image))}" imagesrcset="${escape(imageSources(image) || "")}" imagesizes="${escape(product ? "(max-width: 750px) 100vw, 60vw" : heroSizes)}" fetchpriority="high">`
       : "";
+  const structuredProduct = product && {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.title,
+    description,
+    image: origin + image,
+    url: canonical,
+    brand: { "@type": "Brand", name: catalog.settings.name },
+    ...(prices(product).length
+      ? {
+          offers: {
+            "@type": "Offer",
+            price: major(product.basePrice, product.currency),
+            priceCurrency: product.currency,
+            url: canonical,
+            availability:
+              "https://schema.org/" +
+              (orderable(product) ? "InStock" : "OutOfStock"),
+          },
+        }
+      : {}),
+  };
   const meta = `<title>${escape(title)}</title>
  ${preload}
  <meta name="description" content="${escape(description)}"><link rel="canonical" href="${escape(canonical)}">
  <meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:type" content="${product ? "product" : "website"}">
  <meta property="og:image" content="${escape(origin + image)}"><meta property="og:url" content="${escape(canonical)}"><meta name="twitter:card" content="summary_large_image">
  ${visible ? "" : '<meta name="robots" content="noindex">'}
- ${product ? '<script type="application/ld+json">' + json({ "@context": "https://schema.org", "@type": "Product", name: product.title, description, image: origin + image, url: canonical, brand: { "@type": "Brand", name: catalog.settings.name }, offers: { "@type": "Offer", price: major(product.basePrice, product.currency), priceCurrency: product.currency, url: canonical, availability: "https://schema.org/" + (orderable(product) ? "InStock" : "OutOfStock") } }) + "</script>" : ""}
+ ${structuredProduct ? '<script type="application/ld+json">' + json(structuredProduct) + "</script>" : ""}
  <script id="catalog" type="application/json">${json(catalog)}</script>`;
   const known =
     product ||

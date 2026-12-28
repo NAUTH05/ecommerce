@@ -11,6 +11,12 @@ import { Plus, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { api, useResource } from "../services/firestore";
 import { uploadPreviewFiles } from "../services/mediaUpload";
 import { maxGalleryItems } from "../../shared/media";
+import {
+  createLicensePreset,
+  hasLicensePreset,
+  isLicensePriced,
+  licensePresets,
+} from "../../shared/licensing";
 import { Art, Check, Field, Notice, Wait, dateText } from "../components/UI";
 import { ProductView } from "../pages/Detail";
 import { OrderBody } from "../pages/Orders";
@@ -553,6 +559,29 @@ function ProductForm({ data }) {
               Prices are integer minor units. For USD, 1200 means $12.00. JPY
               and VND use whole units.
             </p>
+            <div className="row">
+              {licensePresets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="button secondary"
+                  disabled={hasLicensePreset(form.licenses, preset)}
+                  onClick={() =>
+                    change("licenses", [
+                      ...form.licenses,
+                      createLicensePreset(preset.id),
+                    ])
+                  }
+                >
+                  Add {preset.name}
+                </button>
+              ))}
+            </div>
+            <p className="muted">
+              Presets leave pricing unset. Enter the additional price, including
+              0 when no surcharge applies, then enable the license for each
+              edition. Studio licenses require a separate written agreement.
+            </p>
             <Repeater
               title="Licenses"
               value={form.licenses}
@@ -561,6 +590,8 @@ function ProductForm({ data }) {
                 id: uid(),
                 name: "",
                 extraPrice: 0,
+                pricingConfigured: false,
+                tier: "custom",
                 restrictions: "",
               })}
               render={(l, update) => (
@@ -573,12 +604,17 @@ function ProductForm({ data }) {
                   />
                   <Field
                     label="Additional price in minor units"
-                    required
                     type="number"
                     min="0"
                     step="1"
-                    value={l.extraPrice}
-                    onChange={(v) => update({ extraPrice: Number(v) })}
+                    value={isLicensePriced(l) ? l.extraPrice : ""}
+                    placeholder="Pricing not set"
+                    onChange={(v) =>
+                      update({
+                        extraPrice: v === "" ? 0 : Number(v),
+                        pricingConfigured: v !== "",
+                      })
+                    }
                   />
                   <Field
                     label="License restrictions"
@@ -1007,6 +1043,46 @@ function Settings({ data, reload }) {
             Publish your own reviewed policies. Ordering requires contact
             details, terms and a license policy.
           </p>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={async () => {
+              const { agreementText, agreementMetadata } =
+                await import("../../shared/licenseAgreement");
+              set((current) => ({
+                ...current,
+                licenseAgreement: { ...agreementMetadata },
+                policies: { ...current.policies, license: agreementText },
+              }));
+            }}
+          >
+            Load supplied NAUTH agreement v1.0
+          </button>
+          <p className="muted">
+            Loads the supplied text into this form. Save store settings to
+            publish it. Existing orders keep their accepted terms.
+          </p>
+          <div className="two">
+            {[
+              ["version", "License agreement version", "text"],
+              ["effectiveDate", "License effective date", "date"],
+              ["licensor", "Licensor legal name", "text"],
+            ].map(([key, label, type]) => (
+              <Field
+                key={key}
+                label={label}
+                type={type}
+                value={form.licenseAgreement?.[key] || ""}
+                onChange={(value) =>
+                  change("licenseAgreement", {
+                    ...defaults.licenseAgreement,
+                    ...form.licenseAgreement,
+                    [key]: value,
+                  })
+                }
+              />
+            ))}
+          </div>
           {Object.entries({
             terms: "Terms of Service",
             privacy: "Privacy Policy",

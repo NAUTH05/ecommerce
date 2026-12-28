@@ -36,6 +36,23 @@ Firebase Authentication accounts are separate from Firestore users documents. Re
 
 The featured hero, product order, collections, FAQ, brand name and logo are configurable. An empty database displays an honest empty studio. Original abstract brand artwork is bundled with the application. It does not represent a product for sale.
 
+### Digital asset licensing
+
+The creator-supplied [license agreement](docs/LICENSE_AGREEMENT.md) is version 1.0, effective December 30, 2026, with Nguyễn Đoàn Gia Thuận as licensor. The License Policy page formats its headings, lists and links while keeping raw HTML escaped. The agreement text remains editable in Studio settings. The supplied-agreement button loads the text and metadata into the form before saving. This integration preserves the supplied terms and does not assess their legal enforceability.
+
+Product editors offer Personal and Commercial presets. Their additional prices remain blank until explicitly entered. Enter 0 when the license has no surcharge. Enable the chosen licenses for each edition and set that edition's price separately. Studio licensing is offered through contact and a separate written agreement. Presets do not create a Studio checkout option. Unconfigured license prices are excluded from orderable selections and rejected by the server.
+
+New order requests retain the accepted terms, full license agreement and version metadata. Customers and administrators can expand the accepted text in order details. Subsequent policy edits leave those snapshots intact. Existing orders remain unchanged.
+
+For an explicit installation into a configured Firebase project, the trusted setup command supports a read-only preview and an apply operation. Replace the project ID with the intended configured project. The command changes the license policy and adds missing presets only to the six named creator drafts. It preserves existing prices, editions, artwork, publication state and other policies. It creates a local backup under ignored output/license-setup before applying all changes in one transaction. Running it again preserves an already configured store.
+
+~~~powershell
+npm run license:setup -- --project your-project-id
+npm run license:setup -- --project your-project-id --apply
+~~~
+
+Startup and build never run this setup automatically. Deploy and restart the updated server and frontend to use the pricing state and version metadata consistently.
+
 ## Routes
 
 | Route | Purpose |

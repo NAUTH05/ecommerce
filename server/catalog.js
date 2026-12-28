@@ -138,6 +138,7 @@ export function catalogService(db) {
       if (table === "storeSettings")
         tx.create(db.doc("policyVersions/" + revision), {
           ...data.policies,
+          licenseAgreement: data.licenseAgreement,
           createdAt: now(),
         });
       tx.set(ref, {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight, Trash2 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
@@ -16,6 +16,8 @@ import {
   Missing,
 } from "../components/UI";
 import { Verification } from "./Account";
+import PolicyContent from "../components/PolicyContent";
+import { isLicensePriced } from "../../shared/licensing";
 function Bag() {
   const bag = useCart();
   return (
@@ -39,7 +41,13 @@ function Bag() {
               </small>
             )}
           </div>
-          {i.p && <strong>{money(i.price, i.p.currency)}</strong>}
+          {i.p && (
+            <strong>
+              {isLicensePriced(i.l)
+                ? money(i.price, i.p.currency)
+                : "Pricing not set"}
+            </strong>
+          )}
           <button
             className="icon-button"
             disabled={bag.busy}
@@ -93,6 +101,27 @@ export function OrderBody({ o }) {
           <p className="preserve">{o.customerNote}</p>
         </div>
       )}
+      {o.acceptedPolicies && (
+        <div className="panel">
+          <h2>Accepted terms</h2>
+          {o.acceptedPolicies.licenseAgreement?.version && (
+            <p>
+              License agreement v{o.acceptedPolicies.licenseAgreement.version}
+              {o.acceptedPolicies.licenseAgreement.effectiveDate &&
+                " · Effective " +
+                  o.acceptedPolicies.licenseAgreement.effectiveDate}
+            </p>
+          )}
+          <details>
+            <summary>License agreement accepted for this request</summary>
+            <PolicyContent text={o.acceptedPolicies.license} />
+          </details>
+          <details>
+            <summary>Order terms accepted for this request</summary>
+            <PolicyContent text={o.acceptedPolicies.terms} />
+          </details>
+        </div>
+      )}
       <p className="muted">
         This is an order request. Payment is not collected through this website.
         The creator confirms and arranges fulfillment personally.
@@ -119,6 +148,10 @@ function Request() {
     [busy, working] = useState(false),
     [request, setRequest] = useState(() => crypto.randomUUID());
   const ready = s.contactEmail && s.policies.terms && s.policies.license;
+  useEffect(() => {
+    set((current) => ({ ...current, agreed: false }));
+    setRequest(crypto.randomUUID());
+  }, [s.revision]);
   async function submit(e) {
     e.preventDefault();
     fail("");
@@ -195,6 +228,13 @@ function Request() {
               </Link>
               , including the selected product license restrictions.
             </Check>
+            {s.licenseAgreement?.version && (
+              <p className="muted">
+                License agreement v{s.licenseAgreement.version}
+                {s.licenseAgreement.effectiveDate &&
+                  " · Effective " + s.licenseAgreement.effectiveDate}
+              </p>
+            )}
             <Notice error>{error}</Notice>
             {!ready && (
               <Notice>
@@ -208,6 +248,7 @@ function Request() {
                 bag.busy ||
                 !bag.valid ||
                 !ready ||
+                !form.agreed ||
                 !(user.emailVerified || verified)
               }
               className="button"

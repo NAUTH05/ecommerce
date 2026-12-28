@@ -133,4 +133,4 @@ Keep the previous release directory and build for application rollback. Rebuild 
 - Check crawler HTML with curl, sitemap URLs, HTTPS, cache headers, logs and a production Lighthouse run through the real reverse proxy.
 - Establish monitoring, backups and a retention/deletion process for customer data, idempotency records, policy versions and orphaned preview media. /healthz reports process availability. It does not assert Firebase availability.
 
-No production deploy, live migration, policy publication or customer data update was performed during implementation.
+Build and startup do not deploy Firebase resources, publish policies or mutate customer records. Explicit administrative operations and trusted setup commands update the configured project when invoked. The creator-authorized licensing installation is documented in IMPLEMENTATION_REPORT.md. Its frontend and backend changes require a build and process restart on the VPS.

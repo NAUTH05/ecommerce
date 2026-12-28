@@ -10,6 +10,7 @@ import {
   options,
   orderable,
 } from "../../shared/store";
+import { isLicensePriced } from "../../shared/licensing";
 import { Field, Notice, Missing, Grid, dateText } from "../components/UI";
 import Gallery from "../components/Gallery";
 export function ProductView({ product: p, preview = false }) {
@@ -23,7 +24,13 @@ export function ProductView({ product: p, preview = false }) {
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
   const e = p.editions.find((e) => e.id === editionId),
-    licenses = e ? options(p, e) : [],
+    licenses = preview
+      ? e
+        ? p.licenses.filter((l) => e.licenseIds.includes(l.id))
+        : p.licenses
+      : e
+        ? options(p, e)
+        : [],
     l = licenses.find((l) => l.id === licenseId) || licenses[0];
   const specs = [
     ...(e?.compatibility.length
@@ -66,7 +73,7 @@ export function ProductView({ product: p, preview = false }) {
           <h1>{p.title}</h1>
           <p className="lead">{p.shortDescription}</p>
           <p className="price">
-            {e && l
+            {e && isLicensePriced(l)
               ? money(e.price + l.extraPrice, p.currency)
               : "Pricing not set"}
           </p>
@@ -89,7 +96,10 @@ export function ProductView({ product: p, preview = false }) {
               label="License"
               value={l?.id}
               onChange={setLicense}
-              choices={licenses.map((l) => [l.id, l.name])}
+              choices={licenses.map((l) => [
+                l.id,
+                l.name + (isLicensePriced(l) ? "" : " — pricing not set"),
+              ])}
             />
           )}
           {l?.restrictions && <p className="license-copy">{l.restrictions}</p>}
@@ -105,14 +115,26 @@ export function ProductView({ product: p, preview = false }) {
           <div className="stack">
             <button
               className="button"
-              disabled={preview || busy || !orderable(p) || !e?.available || !l}
+              disabled={
+                preview ||
+                busy ||
+                !orderable(p) ||
+                !e?.available ||
+                !isLicensePriced(l)
+              }
               onClick={() => add(false)}
             >
               <ShoppingBag size={17} /> Add to Bag
             </button>
             <button
               className="button secondary"
-              disabled={preview || busy || !orderable(p) || !e?.available || !l}
+              disabled={
+                preview ||
+                busy ||
+                !orderable(p) ||
+                !e?.available ||
+                !isLicensePriced(l)
+              }
               onClick={() => add(true)}
             >
               Order Now <ArrowRight size={17} />
@@ -138,6 +160,11 @@ export function ProductView({ product: p, preview = false }) {
               License Policy <ArrowUpRight size={14} />
             </Link>
           </div>
+          <p className="license-copy">
+            Studio licensing requires a separate written agreement for team
+            access and distribution rights.{" "}
+            <Link to="/support">Contact NAUTH about a Studio License</Link>.
+          </p>
         </div>
       </div>
       <div className="product-description">

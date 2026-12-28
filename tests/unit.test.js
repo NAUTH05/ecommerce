@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
@@ -15,7 +15,28 @@ import {
   product,
   orderInput,
 } from "../server/domain.js";
-import { lineKey, defaults, money } from "../shared/store.js";
+import {
+  lineKey,
+  defaults,
+  money,
+  options,
+  prices,
+  orderable,
+} from "../shared/store.js";
+import {
+  addLicensePresets,
+  createLicensePreset,
+  isLicensePriced,
+} from "../shared/licensing.js";
+import { policyBlocks, policyInline } from "../shared/policy.js";
+import {
+  agreementMetadata,
+  agreementText,
+} from "../shared/licenseAgreement.js";
+import {
+  creatorProductIds,
+  licenseSetupPlan,
+} from "../scripts/lib/licenseSetup.js";
 import { renderPage } from "../server/seo.js";
 import { previewUrl, imageSources, maxPreviewBytes } from "../shared/media.js";
 import { catalogService } from "../server/catalog.js";
@@ -58,6 +79,122 @@ const line = {
 };
 const quote = (items = [line], doc = p) =>
   snapshot(items, new Map([["p", doc]]));
+test("supplied license text preserves all sections and confirmed identity", async () => {
+  assert.equal(
+    agreementText + "\n",
+    await readFile(
+      new URL("../docs/LICENSE_AGREEMENT.md", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.equal(agreementMetadata.licensor, "Nguyễn Đoàn Gia Thuận");
+  assert.equal(agreementMetadata.effectiveDate, "2026-12-30");
+  assert.equal(agreementMetadata.version, "1.0");
+  assert.equal(
+    policyBlocks(agreementText, true).filter(
+      (block) => block.type === "heading",
+    ).length,
+    14,
+  );
+  assert.ok(!agreementText.includes("[Legal name]"));
+  assert.ok(!agreementText.includes("[Effective date]"));
+});
+test("policy formatting supports paragraphs, headings and lists with safe links", () => {
+  assert.deepEqual(
+    policyBlocks(
+      "# Title\n\n## Permissions\n\n- One\n- Two\n\nA paragraph",
+      true,
+    ),
+    [
+      { type: "heading", level: 2, text: "Permissions" },
+      { type: "list", items: ["One", "Two"] },
+      { type: "paragraph", text: "A paragraph" },
+    ],
+  );
+  const parts = policyInline(
+    "**Version** [Site](https://nauthdev.click) [Unsafe](javascript:alert) <img src=x onerror=alert(1)>",
+  );
+  assert.equal(parts[0].type, "strong");
+  assert.equal(parts.filter((part) => part.type === "link").length, 1);
+  assert.ok(
+    parts.some((part) => part.type === "text" && part.text.includes("<img")),
+  );
+});
+test("license presets preserve existing prices and never add a purchasable Studio tier", () => {
+  const licenses = addLicensePresets(p.licenses);
+  assert.equal(licenses.length, 2);
+  assert.deepEqual(licenses[0], p.licenses[0]);
+  assert.equal(licenses[1].tier, "commercial");
+  assert.equal(licenses[1].pricingConfigured, false);
+  assert.deepEqual(addLicensePresets(licenses), licenses);
+  assert.throws(() => createLicensePreset("studio"));
+  assert.equal(
+    addLicensePresets([
+      { ...p.licenses[0], id: "old", name: "Personal License" },
+    ]).length,
+    2,
+  );
+});
+test("unset license prices cannot be offered or ordered and explicit zero remains valid", () => {
+  const unpriced = { ...p, licenses: [createLicensePreset("personal")] };
+  assert.deepEqual(options(unpriced, unpriced.editions[0]), []);
+  assert.deepEqual(prices(unpriced), []);
+  assert.equal(orderable(unpriced), false);
+  assert.throws(() => quote([line], unpriced), /license is unavailable/);
+  assert.equal(
+    isLicensePriced({ extraPrice: 0, pricingConfigured: true }),
+    true,
+  );
+  assert.equal(isLicensePriced({ extraPrice: 0 }), true);
+  assert.equal(
+    isLicensePriced({ extraPrice: 0, pricingConfigured: false }),
+    false,
+  );
+});
+test("licensing installation preserves unrelated settings and updates only eligible drafts", () => {
+  const store = {
+    ...defaults,
+    kind: "digital",
+    contactEmail: "existing@example.test",
+    policies: {
+      ...defaults.policies,
+      terms: "Existing terms",
+      privacy: "Existing privacy",
+      refund: "Existing refunds",
+    },
+  };
+  const draft = { ...p, status: "draft", licenses: [] };
+  const original = JSON.stringify(draft);
+  const plan = licenseSetupPlan(store, [
+    { id: creatorProductIds[0], data: draft },
+    { id: creatorProductIds[1], data: p },
+  ]);
+  assert.equal(plan.settings.contactEmail, store.contactEmail);
+  for (const key of ["terms", "privacy", "refund"])
+    assert.equal(plan.settings.policies[key], store.policies[key]);
+  assert.equal(plan.products[0].licenses.length, 2);
+  assert.ok(
+    plan.products[0].licenses.every((license) => !isLicensePriced(license)),
+  );
+  assert.equal(plan.products[1].action, "preserve");
+  assert.equal(JSON.stringify(draft), original);
+  const repeated = licenseSetupPlan({ ...store, ...plan.settings }, [
+    {
+      id: creatorProductIds[0],
+      data: { ...draft, licenses: plan.products[0].licenses },
+    },
+  ]);
+  assert.equal(repeated.settingsChanged, false);
+  assert.equal(repeated.products[0].action, "preserve");
+});
+test("licensing setup initializes missing settings without inventing other policies", () => {
+  const plan = licenseSetupPlan(undefined, []);
+  assert.equal(plan.settingsChanged, true);
+  assert.equal(plan.settings.contactEmail, "nguyenthuan.dev05@gmail.com");
+  assert.equal(plan.settings.policies.license, agreementText);
+  for (const key of ["terms", "privacy", "refund"])
+    assert.equal(plan.settings.policies[key], "");
+});
 test("preview batches upload sequentially, retain successes and report individual failures", async () => {
   const files = [
     { name: "first.png", size: 100 },
@@ -380,6 +517,35 @@ test("metadata is HTML escaped and bootstrap JSON survives injection strings", (
     .split("</script>")[0];
   assert.deepEqual(JSON.parse(embedded), data);
   assert.ok(!embedded.includes("</script>"));
+});
+test("unconfigured licenses do not produce a zero-price structured offer", () => {
+  const catalog = {
+    products: [
+      {
+        ...p,
+        slug: "asset",
+        basePrice: 0,
+        shortDescription: "An asset",
+        licenses: [createLicensePreset("personal")],
+      },
+    ],
+    categories: [],
+    collections: [],
+    settings: defaults,
+  };
+  const rendered = renderPage(
+    "<title>NAUTH</title>",
+    "https://example.org",
+    "/products/asset",
+    catalog,
+  );
+  const data = JSON.parse(
+    rendered.html
+      .split('<script type="application/ld+json">')[1]
+      .split("</script>")[0],
+  );
+  assert.equal(data["@type"], "Product");
+  assert.equal(Object.hasOwn(data, "offers"), false);
 });
 
 // The emulator accepts compound queries without deployed indexes. This database

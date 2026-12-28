@@ -14,6 +14,7 @@
     "env:check": "node scripts/validateEnv.js",
     "env:check:admin": "node scripts/validateEnv.js --admin",
     "firebase:admin": "node scripts/setupAdmin.js",
+    "license:setup": "node scripts/setupLicensing.js",
     "format": "prettier --write src server shared scripts tests --ignore-path .gitignore",
     "format:check": "prettier --check src server shared scripts tests --ignore-path .gitignore",
     "artwork": "node scripts/artwork.mjs"

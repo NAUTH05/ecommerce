@@ -1,12 +1,16 @@
 # Implementation and production-readiness report
 
-Verified on December 28, 2026. Release 2.0.0.
+Latest verification on December 29, 2026 in Asia/Saigon. Release 2.0.0.
 
 ## Outcome
 
 The repository now contains the NAUTH digital asset storefront, trusted order service and studio administration interface. Implementation and local verification are complete. Production cutover remains subject to the launch checklist in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 The initial rebuild performed no production deployment, live migration, product publication, customer mutation or reset. Its test accounts, products, policies and orders were created exclusively in the isolated demo-nauth emulators. Empty-store screenshots show that initial experience. A subsequent creator-authorized import added six real draft listings to the configured Firestore project. See [PRODUCT_IMPORT.md](PRODUCT_IMPORT.md) for the import, local preview storage and verification details. Existing Firebase settings, credentials, customer records and roles were preserved.
+
+On December 29, 2026, the creator authorized installation of the supplied digital asset agreement and product license choices. The v1.0 agreement uses the confirmed legal name Nguyễn Đoàn Gia Thuận and takes effect on December 30, 2026. The setup transaction created previously absent store settings with the supplied license and contact information. Terms, Privacy and Refund remain blank. Personal and Commercial presets were added to all six drafts with pricing unconfigured. Existing editions, images, availability flags and all other product fields were verified against the local pre-change backup and remained unchanged. No product was published and no account, role or existing order was changed.
+
+The public API was verified to contain the supplied policy text. The VPS frontend and backend still require deployment of this implementation for structured policy rendering, price-state handling and agreement snapshots. The local development server was restarted and verified against the configured project. No VPS process or environment was changed.
 
 ## Delivered functionality
 
@@ -83,29 +87,35 @@ All 19 unit tests and 18 emulator integration groups passed, including browser c
 
 ## Measured performance
 
+### License integration verification
+
+The final licensing checks passed 26 unit tests and 24 emulator integration groups. Browser coverage verifies structured policy rendering, Personal and Commercial presets, persisted unset prices, server rejection of unpriced selections and renewed agreement after settings change. Accepted policy text and metadata remain stable after later policy edits. The setup command was exercised in the emulator for dry-run behavior, transactional installation, preserved draft contents and idempotency. A read-only follow-up against the configured creator project confirmed the installed agreement and preserved product data.
+
+Production build and formatting checks passed. The existing dynamically loaded model-viewer chunk still triggers Vite's large-chunk warning. It is unrelated to licensing and is loaded only when requested by a visitor. The integration preserves the supplied legal content and does not determine its enforceability.
+
 Lighthouse 13.9.1 ran against the production-shaped Node server and local Firebase emulators using Chrome 159, default mobile emulation, simulated mobile network conditions and four-times CPU slowdown. This is a local populated fixture catalog measurement. It does not establish a score for the public VPS or future artwork.
 
 | Category or metric | Result |
 | --- | --- |
-| Performance | 90 |
+| Performance | 91 |
 | Accessibility | 100 |
 | Best practices | 100 |
 | SEO | 100 |
 | First contentful paint | 0.8 seconds |
-| Largest contentful paint | 3.2 seconds |
-| Total blocking time | 200 milliseconds |
+| Largest contentful paint | 3.0 seconds |
+| Total blocking time | 220 milliseconds |
 | Cumulative layout shift | 0.001 |
 
-The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The latest storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
+The initial measured performance score was 80. Responsive preloading, direct public preview requests, compression, improved card image sizes and a smaller Authentication import improved an earlier measurement to 95. The account-recovery rerun scored 86 while a production build was also running on the same machine. The product-import regression run scored 93. The storage and multiple-upload regression run scored 90 using backend-selected preview URLs. The licensing regression run scored 91. The table reflects the latest saved report. Repeat the measurement through the deployed HTTPS endpoint before release.
 
-The main production JavaScript chunk is approximately 216.55 kB, or 72.62 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
+The main production JavaScript chunk is approximately 218.28 kB, or 73.33 kB gzip. The Authentication chunk is about 98 kB, or 28.74 kB gzip. Routes are split. The optional model-viewer chunk is about 1.04 MB, or 297.42 kB gzip, and remains unloaded until explicitly requested. Vite reports its size warning. This warning is retained to keep that cost visible.
 
 The full measurement is available as [Lighthouse JSON](../output/lighthouse-mobile.json) and [Lighthouse HTML](../output/lighthouse-mobile.html). Repeat the audit through the real HTTPS reverse proxy after launch. Larger artwork, catalog growth, network latency and hosting configuration can change these results.
 
 ## Known limitations and launch requirements
 
-1. Six creator-supplied products now exist as drafts. Review them, configure pricing and licenses, complete any outstanding product acceptance and publish when ready. No commercial inventory was invented or published.
-2. Publish the real contact email, support details and reviewed terms, license, privacy and refund policies. No binding commercial policy was invented.
+1. Six creator-supplied products remain drafts with Personal and Commercial license presets. Review the presets, configure license and edition pricing, complete any outstanding product acceptance and publish when ready. No commercial inventory was invented or published.
+2. The supplied license agreement and contact email are configured. Terms, Privacy and Refund remain blank. Add the creator's reviewed content and support details before launch. No additional policy text was invented.
 3. Deploy the coordinated Node release, Firestore rules, Storage rules and indexes with explicit approval. Confirm HTTPS, SITE_URL, restricted Admin credentials, firewalling and the Firebase authorized domain.
 4. Verify real email verification/reset delivery, Storage CORS for optional models, administrator access and an end-to-end manual fulfillment on staging. Browser verification was performed in Chromium. Cross-browser and assistive-technology acceptance remain release checks.
 5. Model previews support self-contained, uncompressed GLB/GLTF 2 with embedded resources. Export Draco, Meshopt and Basis-compressed previews without those extensions. Native video codec compatibility should be checked with the creator's actual uploads.

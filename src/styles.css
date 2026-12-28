@@ -210,6 +210,33 @@ hr {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.policy-content {
+  overflow-wrap: anywhere;
+}
+.policy-content h2,
+.policy-content h3 {
+  margin-top: 2rem;
+}
+.policy-content p {
+  white-space: pre-wrap;
+}
+.policy-content ul {
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+.policy-content li {
+  margin: 0.5rem 0;
+}
+.policy-content a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.panel details {
+  margin: 1rem 0;
+}
+.panel summary {
+  cursor: pointer;
+}
 .danger {
   color: #ffacac;
 }

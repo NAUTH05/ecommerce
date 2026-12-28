@@ -81,6 +81,15 @@ export async function submitOrder(db, user, body) {
       discord: data.discord,
       notes: data.notes,
       termsRevision: store.revision,
+      acceptedPolicies: {
+        terms: store.policies.terms,
+        license: store.policies.license,
+        licenseAgreement: store.licenseAgreement || {
+          version: "",
+          effectiveDate: "",
+          licensor: "",
+        },
+      },
       agreedAt: stamp(),
       status: "Pending",
       customerNote: "",

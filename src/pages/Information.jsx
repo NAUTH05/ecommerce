@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useStore } from "../contexts/StoreContext";
 import { byIds, policies } from "../../shared/store";
 import { Art, Grid, Missing } from "../components/UI";
+import PolicyContent from "../components/PolicyContent";
 export default function Information() {
   const { pathname } = useLocation(),
     { id, policy } = useParams(),
@@ -13,10 +14,13 @@ export default function Information() {
       <section className="wrap section prose">
         <p className="eyebrow">STORE INFORMATION</p>
         <h1>{policies[policy]}</h1>
-        <p className="preserve">
-          {s.policies[policy] ||
-            "This policy is being prepared by the creator. Please contact the studio before placing an order."}
-        </p>
+        <PolicyContent
+          text={
+            s.policies[policy] ||
+            "This policy is being prepared by the creator. Please contact the studio before placing an order."
+          }
+          skipTitle={policy === "license"}
+        />
         <Link to="/support" className="text-link">
           Contact the studio <ArrowUpRight size={16} />
         </Link>

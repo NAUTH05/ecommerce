@@ -3,6 +3,7 @@ import { api } from "../services/firestore";
 import { useStore } from "./StoreContext";
 import { useAuth } from "./AuthContext";
 import { lineKey } from "../../shared/store";
+import { isLicensePriced } from "../../shared/licensing";
 const Context = createContext(null),
   guestKey = "nauth.guest.v2";
 function guest() {
@@ -65,8 +66,12 @@ export function CartProvider({ children }) {
       p,
       e,
       l,
-      valid: p?.available && e?.available && l && e.licenseIds.includes(l.id),
-      price: e && l ? e.price + l.extraPrice : 0,
+      valid:
+        p?.available &&
+        e?.available &&
+        isLicensePriced(l) &&
+        e.licenseIds.includes(l.id),
+      price: e && isLicensePriced(l) ? e.price + l.extraPrice : 0,
     };
   });
   const currency = items[0]?.p?.currency,
@@ -93,6 +98,7 @@ export function CartProvider({ children }) {
     }
   }
   async function addItem(p, e, l) {
+    if (!isLicensePriced(l)) throw Error("License pricing is not set yet.");
     if (currency && p.currency !== currency)
       throw Error("Please submit separate requests for each currency.");
     await change([{ productId: p.id, editionId: e.id, licenseId: l.id }]);

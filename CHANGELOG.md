@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Integrated the creator-supplied digital asset license v1.0 with the confirmed licensor and December 30, 2026 effective date. Policy pages render escaped headings, lists and safe links.
+- Added Personal and Commercial license presets with explicit price configuration and separate Studio license inquiries. Unset prices remain unavailable for ordering.
+- Saved accepted policy text and license version in new order requests, preserving the accepted agreement through later settings changes.
+- Added explicit, transactional licensing setup with backups, draft-only product changes and idempotency checks. Existing prices, editions, media, publication status and unrelated policies are preserved.
+
 - Added multiple public-preview selection with sequential uploads, progress, per-file failures and retrying failed files. Product saves wait for uploads, and the existing 24-preview and 50 MB limits are shown in the editor.
 - Fixed image display and preload URLs to respect the server's preview-storage setting. Missing Firebase buckets, Storage permissions and local disk failures now produce actionable administrator upload errors.
 - Documented the VPS local-storage setup and the separate transfer of existing preview files.

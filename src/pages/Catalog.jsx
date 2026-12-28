@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { useStore } from "../contexts/StoreContext";
-import { major } from "../../shared/store";
+import { major, prices } from "../../shared/store";
 import { Grid, Field } from "../components/UI";
 export default function Catalog() {
   const { products, categories } = useStore(),
@@ -23,6 +23,7 @@ export default function Catalog() {
   const shown = products
     .filter((p) => {
       const text = [p.title, p.description, ...p.tags].join(" ").toLowerCase(),
+        priced = prices(p).length > 0,
         v = major(p.basePrice, p.currency);
       return (
         text.includes(value("q").toLowerCase()) &&
@@ -32,10 +33,11 @@ export default function Catalog() {
           attr(p, "compatibility").includes(value("compatibility"))) &&
         (!value("format") || p.fileFormats.includes(value("format"))) &&
         (!value("currency") || p.currency === value("currency")) &&
-        (!value("min") || v >= Number(value("min"))) &&
-        (!value("max") || v <= Number(value("max"))) &&
+        (!value("min") || (priced && v >= Number(value("min")))) &&
+        (!value("max") || (priced && v <= Number(value("max")))) &&
         (!value("price") ||
-          (value("price") === "free" ? p.basePrice === 0 : p.basePrice > 0))
+          (priced &&
+            (value("price") === "free" ? p.basePrice === 0 : p.basePrice > 0)))
       );
     })
     .sort((a, b) =>

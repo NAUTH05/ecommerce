@@ -90,7 +90,11 @@ export function StartingPrice({ p }) {
   return (
     <strong>
       {new Set(prices(p)).size > 1 ? "From " : ""}
-      {p.basePrice ? money(p.basePrice, p.currency) : "Free"}
+      {prices(p).length
+        ? p.basePrice
+          ? money(p.basePrice, p.currency)
+          : "Free"
+        : "Pricing not set"}
     </strong>
   );
 }

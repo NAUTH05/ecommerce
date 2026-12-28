@@ -1,6 +1,6 @@
 # Verification screenshots
 
-Captured from the built application on December 28, 2026. Populated screens use isolated local emulator fixtures. Their listings, compatibility labels, customer accounts and policies are verification data. No production records were created. Empty-store views show the initial public experience.
+Captured from the built application on December 29, 2026 in Asia/Saigon. Populated screens use isolated local emulator fixtures. Their listings, compatibility labels, customer accounts and order terms are verification data. The License Policy uses the supplied creator agreement. These browser tests created no production records. Empty-store views show the initial public experience.
 
 | Screen | Desktop | Mobile |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Captured from the built application on December 28, 2026. Populated screens use 
 | Populated landing page | [View](playwright/home-desktop.png) | [View](playwright/home-mobile.png) |
 | Catalog | [View](playwright/catalog-desktop.png) | [View](playwright/catalog-mobile.png) |
 | Product and edition selection | [View](playwright/product-desktop.png) | [View](playwright/product-mobile.png) |
+| Digital asset license agreement | [View](playwright/license-desktop.png) | [View](playwright/license-mobile.png) |
 | Curated collections | [View](playwright/collections-desktop.png) | |
 | Shopping bag | | [View](playwright/bag-mobile.png) |
 | Order request | | [View](playwright/request-mobile.png) |

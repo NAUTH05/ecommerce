@@ -5,6 +5,10 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { command } from "./helpers.js";
+import {
+  agreementMetadata,
+  agreementText,
+} from "../shared/licenseAgreement.js";
 const env = {
   VITE_FIREBASE_API_KEY: "demo-key",
   VITE_FIREBASE_AUTH_DOMAIN: "demo-nauth.firebaseapp.com",
@@ -288,11 +292,12 @@ try {
       ...defaults,
       contactEmail: "creator@example.test",
       revision: "",
+      licenseAgreement: agreementMetadata,
       about:
         "An isolated local fixture catalog used to verify the NAUTH storefront.",
       policies: {
         terms: "Local test fixture. Requests are reviewed manually.",
-        license: "Local test license. Personal use only.",
+        license: agreementText,
         privacy: "Local test privacy text.",
         refund: "Local test policy text.",
       },
@@ -302,6 +307,37 @@ try {
       token: admin.token,
       data: config,
     });
+    await check(
+      "supplied license renders as accessible headings, lists and safe links",
+      async () => {
+        await page.goto(base + "/policies/license");
+        await page
+          .getByRole("heading", { name: "3. Personal License", exact: true })
+          .waitFor();
+        assert.equal(await page.locator(".policy-content h2").count(), 14);
+        assert.ok((await page.locator(".policy-content li").count()) > 30);
+        await page
+          .getByText("NAUTH — Nguyễn Đoàn Gia Thuận", { exact: false })
+          .waitFor();
+        assert.ok(
+          (await page.locator(".policy-content").innerText()).includes(
+            "December 30, 2026",
+          ),
+        );
+        await page.setViewportSize({ width: 375, height: 900 });
+        await page.screenshot({
+          path: output + "/license-mobile.png",
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page.setViewportSize({ width: 1440, height: 1050 });
+        await page.screenshot({
+          path: output + "/license-desktop.png",
+          fullPage: true,
+          animations: "disabled",
+        });
+      },
+    );
     const products = [];
     const names = [
       "Ribbon Study / 01",
@@ -523,6 +559,141 @@ try {
         !(await json("/catalog")).products.some((p) => p.id === "draft"),
       );
     });
+    await check(
+      "unconfigured license prices are rejected by the trusted order endpoint",
+      async () => {
+        await json("/admin/products/unpriced", {
+          method: "PUT",
+          token: admin.token,
+          data: {
+            ...products[0],
+            slug: "unpriced-fixture",
+            title: "Unpriced licensed fixture",
+            featured: false,
+            licenses: [
+              { ...products[0].licenses[0], pricingConfigured: false },
+            ],
+            editions: [
+              { ...products[0].editions[0], licenseIds: ["personal"] },
+            ],
+          },
+        });
+        const listing = (await json("/catalog")).products.find(
+          (item) => item.id === "unpriced",
+        );
+        const selected = {
+          productId: "unpriced",
+          editionId: "original",
+          licenseId: "personal",
+        };
+        await json("/cart", {
+          method: "PATCH",
+          token: other.token,
+          data: { add: [selected] },
+        });
+        const response = await request("/api/orders", {
+          method: "POST",
+          token: other.token,
+          data: {
+            fullName: "Other",
+            email: other.email,
+            discord: "",
+            notes: "",
+            agreed: true,
+            requestId: randomUUID(),
+            termsRevision: (await json("/catalog")).settings.revision,
+            items: [
+              {
+                ...selected,
+                expectedPrice: listing.editions[0].price,
+                currency: listing.currency,
+                revision: listing.revision,
+              },
+            ],
+          },
+        });
+        assert.equal(response.status, 409);
+        assert.match((await response.json()).error, /license is unavailable/);
+        await page.goto(base + "/products/unpriced-fixture");
+        await page
+          .getByRole("heading", { name: listing.title, exact: true })
+          .waitFor();
+        assert.equal(
+          await page.locator(".detail-panel .price").innerText(),
+          "Pricing not set",
+        );
+        assert.ok(
+          await page
+            .getByRole("button", { name: "Add to Bag", exact: true })
+            .isDisabled(),
+        );
+        await page.goto(base + "/products?q=Unpriced");
+        await page
+          .getByRole("heading", { name: "Make it your world.", exact: true })
+          .waitFor();
+        assert.equal(await page.locator(".catalog-results .card").count(), 1);
+        for (const price of ["free", "paid"]) {
+          await page.goto(base + "/products?q=Unpriced&price=" + price);
+          await page
+            .getByRole("heading", { name: "Make it your world.", exact: true })
+            .waitFor();
+          assert.equal(await page.locator(".catalog-results .card").count(), 0);
+        }
+        await json("/cart", {
+          method: "PATCH",
+          token: other.token,
+          data: { remove: [selected] },
+        });
+        await json("/admin/products/unpriced", {
+          method: "PUT",
+          token: admin.token,
+          data: { ...listing, status: "archived" },
+        });
+      },
+    );
+    await check(
+      "license setup is explicit, idempotent and preserves draft contents",
+      async () => {
+        const id = "modular-tactical-backpack";
+        await json("/admin/products/" + id, {
+          method: "PUT",
+          token: admin.token,
+          data: {
+            ...products[0],
+            slug: "creator-import-fixture",
+            status: "draft",
+            available: false,
+            editions: [],
+            licenses: [],
+          },
+        });
+        const before = (await db.doc("products/" + id).get()).data();
+        const args = ["scripts/setupLicensing.js", "--project", "demo-nauth"];
+        await command(args);
+        assert.equal(
+          (await db.doc("products/" + id).get()).get("revision"),
+          before.revision,
+        );
+        await command([...args, "--apply"]);
+        const after = (await db.doc("products/" + id).get()).data();
+        assert.equal(after.status, "draft");
+        assert.equal(after.available, false);
+        assert.deepEqual(after.editions, before.editions);
+        assert.deepEqual(after.mediaGallery, before.mediaGallery);
+        assert.equal(after.thumbnail, before.thumbnail);
+        assert.equal(after.licenses.length, 2);
+        assert.ok(
+          after.licenses.every(
+            (license) => license.pricingConfigured === false,
+          ),
+        );
+        await command([...args, "--apply"]);
+        assert.equal(
+          (await db.doc("products/" + id).get()).get("revision"),
+          after.revision,
+        );
+      },
+    );
     await check("HTTP metadata, cache and secret-file boundaries", async () => {
       const res = await request("/products/fixture-0"),
         html = await res.text();
@@ -781,6 +952,46 @@ try {
         );
       },
     );
+    await check(
+      "accepted license text and version survive later policy changes",
+      async () => {
+        const current = (await json("/admin/catalog", { token: admin.token }))
+          .settings;
+        await json("/admin/storeSettings/public", {
+          method: "PUT",
+          token: admin.token,
+          data: {
+            ...current,
+            policies: { ...current.policies, license: "Future purchase terms" },
+            licenseAgreement: { ...agreementMetadata, version: "2.0" },
+          },
+        });
+        const own = await json("/orders/" + created.id, {
+          token: customer.token,
+        });
+        assert.equal(own.acceptedPolicies.license, agreementText);
+        assert.deepEqual(
+          own.acceptedPolicies.licenseAgreement,
+          agreementMetadata,
+        );
+        const version = await db
+          .doc("policyVersions/" + own.termsRevision)
+          .get();
+        assert.equal(version.get("license"), agreementText);
+        assert.deepEqual(version.get("licenseAgreement"), agreementMetadata);
+        const changed = (await json("/admin/catalog", { token: admin.token }))
+          .settings;
+        await json("/admin/storeSettings/public", {
+          method: "PUT",
+          token: admin.token,
+          data: {
+            ...changed,
+            policies: current.policies,
+            licenseAgreement: agreementMetadata,
+          },
+        });
+      },
+    );
     await page.setViewportSize({ width: 1440, height: 1050 });
     await page.goto(base);
     await page.getByRole("region", { name: "Featured assets" }).waitFor();
@@ -920,6 +1131,40 @@ try {
       fullPage: true,
     });
     await page.getByLabel("Customer name").fill("Browser customer");
+    await check(
+      "checkout requests renewed agreement after a settings revision changes",
+      async () => {
+        await page.getByRole("checkbox").check();
+        const current = (await json("/admin/catalog", { token: admin.token }))
+          .settings;
+        await json("/admin/storeSettings/public", {
+          method: "PUT",
+          token: admin.token,
+          data: current,
+        });
+        await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.url() === base + "/api/catalog" && response.ok(),
+          ),
+          page
+            .getByRole("button", {
+              name: "Refresh current prices",
+              exact: true,
+            })
+            .click(),
+        ]);
+        await page.waitForFunction(
+          () =>
+            document.querySelector('input[type="checkbox"]')?.checked === false,
+        );
+        assert.ok(
+          await page
+            .getByRole("button", { name: "Submit Order Request", exact: true })
+            .isDisabled(),
+        );
+      },
+    );
     await page.getByRole("checkbox").check();
     await page
       .getByRole("button", { name: "Submit Order Request", exact: true })
@@ -963,6 +1208,81 @@ try {
       animations: "disabled",
       fullPage: true,
     });
+    await check(
+      "admin license presets keep prices unset and Studio licensing inquiry-only",
+      async () => {
+        await page.goto(base + "/admin/products/draft/edit");
+        await page.getByLabel("Title", { exact: true }).waitFor();
+        // The existing fixture names already cover both tiers. Clear only this
+        // isolated draft's licenses through the API before testing the presets.
+        const old = (
+          await json("/admin/catalog", { token: admin.token })
+        ).products.find((item) => item.id === "draft");
+        await json("/admin/products/draft", {
+          method: "PUT",
+          token: admin.token,
+          data: { ...old, licenses: [], editions: [] },
+        });
+        await page.reload();
+        await page
+          .getByRole("button", { name: "Add Personal License", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Add Commercial License", exact: true })
+          .click();
+        assert.equal(
+          await page.getByLabel("License name", { exact: true }).count(),
+          2,
+        );
+        for (const input of await page
+          .getByLabel("Additional price in minor units", { exact: true })
+          .all())
+          assert.equal(await input.inputValue(), "");
+        assert.equal(
+          await page
+            .getByRole("button", { name: "Add Studio License", exact: true })
+            .count(),
+          0,
+        );
+        await page
+          .getByRole("button", { name: "Save asset", exact: true })
+          .click();
+        await page.waitForURL("**/admin/products");
+        const saved = (
+          await json("/admin/catalog", { token: admin.token })
+        ).products.find((item) => item.id === "draft");
+        assert.equal(saved.status, "draft");
+        assert.ok(
+          saved.licenses.every(
+            (license) => license.pricingConfigured === false,
+          ),
+        );
+        assert.equal(saved.editions.length, 0);
+        await page.goto(base + "/admin/settings");
+        await page
+          .getByRole("button", {
+            name: "Load supplied NAUTH agreement v1.0",
+            exact: true,
+          })
+          .click();
+        assert.equal(
+          await page
+            .getByLabel("Licensor legal name", { exact: true })
+            .inputValue(),
+          agreementMetadata.licensor,
+        );
+        assert.equal(
+          await page
+            .getByLabel("License effective date", { exact: true })
+            .inputValue(),
+          agreementMetadata.effectiveDate,
+        );
+        assert.equal(
+          await page.getByLabel("License Policy", { exact: true }).inputValue(),
+          agreementText,
+        );
+      },
+    );
     await page.goto(base + "/admin/products/fixture-0/edit");
     await page.getByLabel("Title", { exact: true }).waitFor();
     const galleryBeforeUploads = (
@@ -1129,6 +1449,7 @@ try {
             "/collections",
             "/about",
             "/support",
+            "/policies/license",
             "/profile",
             "/admin/products",
             "/admin/settings",

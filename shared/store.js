@@ -1,3 +1,4 @@
+import { emptyAgreementMetadata, isLicensePriced } from "./licensing.js";
 export const statuses = [
   "Pending",
   "Confirmed",
@@ -44,7 +45,9 @@ export function money(minor, currency) {
 }
 export const lineKey = (i) => [i.productId, i.editionId, i.licenseId].join("~");
 export const options = (product, edition) =>
-  product.licenses.filter((l) => edition.licenseIds.includes(l.id));
+  product.licenses.filter(
+    (l) => edition.licenseIds.includes(l.id) && isLicensePriced(l),
+  );
 export function prices(product) {
   const active = product.editions.filter((e) => e.available);
   return (active.length ? active : product.editions).flatMap((e) =>
@@ -68,6 +71,7 @@ export const defaults = {
   about: "",
   faq: [],
   policies: { terms: "", privacy: "", license: "", refund: "" },
+  licenseAgreement: emptyAgreementMetadata,
 };
 export const commonCategories = [
   ["models", "3D Models", "Box"],

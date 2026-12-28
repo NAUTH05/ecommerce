@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { maxGalleryItems } from "../shared/media.js";
 import {
+  emptyAgreementMetadata,
+  isLicensePriced,
+} from "../shared/licensing.js";
+import {
   currencies,
   lineKey,
   prices,
@@ -49,6 +53,8 @@ const license = z.object({
   id,
   name: title,
   extraPrice: amount,
+  pricingConfigured: z.boolean().default(true),
+  tier: z.enum(["custom", "personal", "commercial"]).default("custom"),
   restrictions: text(3000),
 });
 const edition = z.object({
@@ -161,6 +167,13 @@ export const settings = z.object({
     refund: text(30000),
     privacy: text(30000),
   }),
+  licenseAgreement: z
+    .object({
+      version: text(60),
+      effectiveDate: z.iso.date().or(z.literal("")),
+      licensor: text(200),
+    })
+    .default(emptyAgreementMetadata),
 });
 export const profile = z.object({ fullName: text(100, 1), discord: text(60) });
 export const line = z.object({ productId: id, editionId: id, licenseId: id });
@@ -207,7 +220,7 @@ export function snapshot(items, products) {
     const e = p.editions.find((e) => e.id === i.editionId),
       l = p.licenses.find((l) => l.id === i.licenseId);
     ensure(
-      e?.available && l && e.licenseIds.includes(l.id),
+      e?.available && isLicensePriced(l) && e.licenseIds.includes(l.id),
       "That edition or license is unavailable.",
       409,
     );
